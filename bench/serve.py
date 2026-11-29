@@ -23,7 +23,6 @@ COLS = [
 
 @dataclass
 class workload:
-   n_gen: int = 0
    sys: list = field(default_factory=list)
    turns: list = field(default_factory=list)
 
@@ -34,17 +33,18 @@ def load(path):
       for line in f:
          key, *vals = line.split()
          vals = [int(v) for v in vals]
-         if key == "gen":
-            w.n_gen = vals[0]
-         elif key == "sys":
+         if key == "sys":
             w.sys = vals
          elif key == "agent" and vals[0] <= len(w.turns):
-            if vals[0] == len(w.turns):
+            agent, wait, n_gen, *msg = vals
+            if wait < 0 or n_gen < 1:
+               raise ValueError(f"bad turn for agent {agent}")
+            if agent == len(w.turns):
                w.turns.append([])
-            w.turns[vals[0]].append(vals[1:])
+            w.turns[agent].append((wait, n_gen, msg))
          else:
             raise ValueError(f"bad workload line: {key}")
-   if w.n_gen < 1 or not w.sys or not w.turns:
+   if not w.sys or not w.turns:
       raise ValueError("incomplete workload")
    return w
 
@@ -93,9 +93,10 @@ def run_agent(port, w, agent, reuse, gate):
    toks = list(w.sys)
    rows = []
    gate.wait()
-   for turn, msg in enumerate(w.turns[agent]):
+   for turn, (wait, n_gen, msg) in enumerate(w.turns[agent]):
       toks += msg
-      total, out = post(port, toks, w.n_gen, reuse)
+      time.sleep(wait / 1000)
+      total, out = post(port, toks, n_gen, reuse)
       t = out["timings"]
       rows.append(
          (

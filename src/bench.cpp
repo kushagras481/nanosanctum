@@ -7,11 +7,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <unordered_map>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -22,10 +23,15 @@ constexpr uint64_t MB = 1'000'000;
 using clk = std::chrono::steady_clock;
 using tokens = std::vector<ns::token>;
 
-struct workload {
+struct msg {
+   std::chrono::milliseconds wait{0};
    uint32_t n_gen = 0;
+   tokens toks;
+};
+
+struct workload {
    tokens sys;
-   std::vector<std::vector<tokens>> turns;
+   std::vector<std::vector<msg>> turns;
 };
 
 struct agent {
@@ -73,27 +79,28 @@ std::optional<workload> load(const char *path) {
       std::istringstream ss{line};
       std::string key;
       ss >> key;
-      if (key == "gen") {
-         ss >> w.n_gen;
-      }
-      else if (key == "sys") {
+      if (key == "sys") {
          w.sys = read_toks(ss);
       }
       else if (key == "agent") {
          size_t id = 0;
-         if (!(ss >> id) || id > w.turns.size()) {
+         int64_t wait = 0;
+         int64_t n_gen = 0;
+         if (!(ss >> id >> wait >> n_gen) || id > w.turns.size() || wait < 0 || n_gen < 1 ||
+             n_gen > UINT32_MAX) {
             return std::nullopt;
          }
          if (id == w.turns.size()) {
             w.turns.emplace_back();
          }
-         w.turns[id].push_back(read_toks(ss));
+         w.turns[id].push_back(
+            {std::chrono::milliseconds{wait}, static_cast<uint32_t>(n_gen), read_toks(ss)});
       }
       else {
          return std::nullopt;
       }
    }
-   if (w.n_gen == 0 || w.sys.empty() || w.turns.empty()) {
+   if (w.sys.empty() || w.turns.empty()) {
       return std::nullopt;
    }
    return w;
@@ -123,19 +130,21 @@ bool warm_up(ns::engine &e) {
 bool run(ns::engine &e, const workload &w) {
    std::vector<agent> agents(w.turns.size());
    std::unordered_map<ns::req_id, size_t> reqs;
-   std::vector<size_t> sent;
+   std::multimap<clk::time_point, size_t> sent;
    const auto send = [&](size_t id) {
       auto &a = agents[id];
-      const auto &msg = w.turns[id][a.turn];
-      a.toks.insert(a.toks.end(), msg.begin(), msg.end());
+      const auto &m = w.turns[id][a.turn];
+      a.toks.insert(a.toks.end(), m.toks.begin(), m.toks.end());
       a.n_prompt = a.toks.size();
       a.first.reset();
-      a.sent = clk::now();
-      sent.push_back(id);
+      a.sent = clk::now() + m.wait;
+      sent.emplace(a.sent, id);
    };
-   const auto deliver = [&](size_t id) {
+   const auto deliver = [&] {
+      const size_t id = sent.begin()->second;
+      sent.erase(sent.begin());
       const auto &a = agents[id];
-      const auto req = e.submit(a.toks, w.n_gen);
+      const auto req = e.submit(a.toks, w.turns[id][a.turn].n_gen);
       if (!req) {
          std::fprintf(stderr, "agent %zu turn %zu does not fit\n", id, a.turn);
          return false;
@@ -153,16 +162,17 @@ bool run(ns::engine &e, const workload &w) {
       send(id);
    }
    while (!e.idle() || !sent.empty()) {
-      const auto arrivals = std::exchange(sent, {});
-      size_t n = 0;
-      if (e.idle() && !deliver(arrivals[n++])) {
-         return false;
+      if (e.idle()) {
+         std::this_thread::sleep_until(sent.begin()->first);
+         if (!deliver()) {
+            return false;
+         }
       }
       const auto evs = e.step();
       const auto now = clk::now();
       use.add(e.sched());
-      while (n < arrivals.size()) {
-         if (!deliver(arrivals[n++])) {
+      while (!sent.empty() && sent.begin()->first <= now) {
+         if (!deliver()) {
             return false;
          }
       }
