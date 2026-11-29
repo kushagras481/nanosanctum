@@ -1,4 +1,5 @@
 #include "args.h"
+#include "budget.h"
 #include "engine.h"
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 namespace {
 
 constexpr uint32_t N_WARM = 64;
+constexpr uint64_t MB = 1'000'000;
 
 using clk = std::chrono::steady_clock;
 using tokens = std::vector<ns::token>;
@@ -99,6 +101,13 @@ std::optional<workload> load(const char *path) {
 
 double ms(clk::time_point beg, clk::time_point end) {
    return std::chrono::duration<double, std::milli>(end - beg).count();
+}
+
+void print_mem(const char *stage) {
+   if (const auto mem = ns::read_mem()) {
+      std::fprintf(stderr, "mem %s used=%llu\n", stage,
+                   static_cast<unsigned long long>(mem->used()));
+   }
 }
 
 bool warm_up(ns::engine &e) {
@@ -195,12 +204,20 @@ bool run(ns::engine &e, const workload &w) {
 
 int main(int argc, char **argv) {
    ns::engine_cfg cfg{0, 0, 0, 0, 0, true};
-   if (argc != 7 || !ns::parse_n(argv[3], cfg.n_ctx) || !ns::parse_n(argv[4], cfg.n_batch) ||
-       !ns::parse_n(argv[5], cfg.n_prefill) || !ns::parse_n(argv[6], cfg.n_hold, 0)) {
-      std::fprintf(stderr, "usage: %s <model.gguf> <workload> <n_ctx> <n_batch> <n_prefill> <n_hold>\n",
+   uint32_t limit = 0;
+   uint32_t reserve = 0;
+   if ((argc != 7 && argc != 9) || !ns::parse_n(argv[3], cfg.n_ctx) ||
+       !ns::parse_n(argv[4], cfg.n_batch) || !ns::parse_n(argv[5], cfg.n_prefill) ||
+       !ns::parse_n(argv[6], cfg.n_hold, 0) ||
+       (argc == 9 && (!ns::parse_n(argv[7], limit) || !ns::parse_n(argv[8], reserve, 0)))) {
+      std::fprintf(stderr,
+                   "usage: %s <model.gguf> <workload> <n_ctx> <n_batch> <n_prefill> <n_hold> "
+                   "[<limit_mb> <reserve_mb>]\n",
                    argv[0]);
       return 2;
    }
+   cfg.mem_limit = limit * MB;
+   cfg.mem_reserve = reserve * MB;
    const auto w = load(argv[2]);
    if (!w) {
       std::fprintf(stderr, "bad workload: %s\n", argv[2]);
@@ -208,12 +225,21 @@ int main(int argc, char **argv) {
    }
    cfg.n_slots = static_cast<uint32_t>(w->turns.size());
 
+   print_mem("start");
    const ns::backend be;
    const auto model = ns::load_model(argv[1]);
    if (!model) {
       std::fprintf(stderr, "failed to load %s\n", argv[1]);
       return 1;
    }
+   print_mem("model");
    ns::engine e{model.get(), cfg};
-   return warm_up(e) && run(e, *w) ? 0 : 1;
+   print_mem("ctx");
+   if (!warm_up(e)) {
+      return 1;
+   }
+   print_mem("warm");
+   const bool ok = run(e, *w);
+   print_mem("end");
+   return ok ? 0 : 1;
 }
