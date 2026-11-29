@@ -110,28 +110,28 @@ def n_agents(path):
       return len({line.split()[1] for line in f if line.startswith("agent ")})
 
 
-def ns_job(a, n_hold):
+def ns_job(a, wl, n_hold):
    fit = [a.limit_mb, a.reserve_mb] if a.limit_mb else []
    return {
-      "cmd": [a.ns_bench, a.model, a.workload, a.n_ctx, a.n_batch, a.n_prefill, n_hold, *fit],
+      "cmd": [a.ns_bench, a.model, wl, a.n_ctx, a.n_batch, a.n_prefill, n_hold, *fit],
       "client": None,
    }
 
 
-def srv_job(a, extra, client=()):
+def srv_job(a, wl, extra, client=()):
    cmd = [a.server, "-m", a.model, "--host", "127.0.0.1", "--offline", "-fit", "off",
-          "-ngl", 99, "-c", a.n_ctx, "-b", a.n_batch, "-np", n_agents(a.workload), "-kvu",
+          "-ngl", 99, "-c", a.n_ctx, "-b", a.n_batch, "-np", n_agents(wl), "-kvu",
           "-t", 4, *shlex.split(a.srv_args), *extra]
-   return {"cmd": cmd, "client": [sys.executable, HERE / "serve.py", a.workload, *client]}
+   return {"cmd": cmd, "client": [sys.executable, HERE / "serve.py", wl, *client]}
 
 
-def all_jobs(a):
+def all_jobs(a, wl):
    return {
-      "ns_off": ns_job(a, 0),
-      "ns_on": ns_job(a, a.n_hold),
-      "srv_off": srv_job(a, ["-cram", 0], ["--no-reuse"]),
-      "srv_slot": srv_job(a, ["-cram", 0]),
-      "srv_ram": srv_job(a, []),
+      "ns_off": ns_job(a, wl, 0),
+      "ns_on": ns_job(a, wl, a.n_hold),
+      "srv_off": srv_job(a, wl, ["-cram", 0], ["--no-reuse"]),
+      "srv_slot": srv_job(a, wl, ["-cram", 0]),
+      "srv_ram": srv_job(a, wl, []),
    }
 
 
@@ -165,7 +165,7 @@ def measure(name, job, rep, a):
 def main():
    p = argparse.ArgumentParser()
    p.add_argument("--model", required=True)
-   p.add_argument("--workload", required=True)
+   p.add_argument("--workload", required=True, nargs="+")
    p.add_argument("--out", type=Path, required=True)
    p.add_argument("--ns-bench", default="build/ns_bench")
    p.add_argument("--server", default="build-server/bin/llama-server")
@@ -183,10 +183,11 @@ def main():
    p.add_argument("--timeout", type=float, default=1800)
    a = p.parse_args()
 
-   jobs = all_jobs(a)
+   all_wl = [(wl, all_jobs(a, wl)) for wl in a.workload]
    names = a.cases.split(",")
-   if not set(names) <= set(jobs):
-      p.error(f"cases must be from {','.join(jobs)}")
+   known = all_wl[0][1]
+   if not set(names) <= set(known):
+      p.error(f"cases must be from {','.join(known)}")
    a.out.mkdir(parents=True)
    if OOM_ADJ.exists():
       OOM_ADJ.write_text("1000")
@@ -195,11 +196,12 @@ def main():
    n_bad = 0
    with open(a.out / "runs.jsonl", "w") as log:
       for rep in range(a.reps):
+         wl, jobs = all_wl[rep % len(all_wl)]
          k = rep % len(names)
          for name in names[k:] + names[:k]:
             if name in skip:
                continue
-            rec = measure(name, jobs[name], rep, a)
+            rec = {"workload": wl, **measure(name, jobs[name], rep, a)}
             log.write(json.dumps(rec) + "\n")
             log.flush()
             print({k: v for k, v in rec.items() if k != "cmd"}, flush=True)
