@@ -18,7 +18,7 @@ add_library(ns_opts INTERFACE)
 target_compile_features(ns_opts INTERFACE cxx_std_20)
 target_compile_options(ns_opts INTERFACE -Wall -Wextra -Wpedantic)
 
-add_library(ns_core STATIC src/kv_ledger.cpp src/prefix_cache.cpp src/scheduler.cpp)
+add_library(ns_core STATIC src/budget.cpp src/kv_ledger.cpp src/prefix_cache.cpp src/scheduler.cpp)
 target_include_directories(ns_core PUBLIC src)
 target_link_libraries(ns_core PUBLIC ns_opts)
 
@@ -36,7 +36,7 @@ add_executable(ns_bench src/bench.cpp)
 target_link_libraries(ns_bench PRIVATE ns_engine)
 
 enable_testing()
-foreach(t kv_ledger prefix_cache scheduler)
+foreach(t budget kv_ledger prefix_cache scheduler)
    add_executable(test_${t} tests/test_${t}.cpp)
    target_link_libraries(test_${t} PRIVATE ns_core)
    add_test(NAME ${t} COMMAND test_${t})
