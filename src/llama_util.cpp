@@ -23,6 +23,12 @@ llama_model_ptr load_model(const char *path) {
    if (const auto dev = find_gpu()) {
       embd_on_gpu[0].buft = ggml_backend_dev_buffer_type(dev);
       mp.tensor_buft_overrides = embd_on_gpu;
+
+      ggml_backend_dev_props props;
+      ggml_backend_dev_get_props(dev, &props);
+      if (!props.caps.mmap_support) {
+         mp.load_mode = LLAMA_LOAD_MODE_DIRECT_IO;
+      }
    }
    return llama_model_ptr{llama_model_load_from_file(path, mp)};
 }
