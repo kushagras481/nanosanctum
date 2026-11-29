@@ -9,7 +9,6 @@
 
 namespace {
 
-constexpr uint32_t N_CTX = 4096;
 constexpr uint32_t N_BATCH = 512;
 constexpr uint32_t N_SEQ = 4;
 
@@ -51,8 +50,10 @@ bool parse_n(std::string_view s, uint32_t &n) {
 
 int main(int argc, char **argv) {
    uint32_t n_gen = 64;
-   if (argc < 3 || argc > 4 || (argc == 4 && !parse_n(argv[3], n_gen))) {
-      std::fprintf(stderr, "usage: %s <model.gguf> <prompt> [n_gen]\n", argv[0]);
+   uint32_t n_ctx = 4096;
+   if (argc < 3 || argc > 5 || (argc > 3 && !parse_n(argv[3], n_gen)) ||
+       (argc > 4 && !parse_n(argv[4], n_ctx))) {
+      std::fprintf(stderr, "usage: %s <model.gguf> <prompt> [n_gen] [n_ctx]\n", argv[0]);
       return 2;
    }
 
@@ -71,7 +72,7 @@ int main(int argc, char **argv) {
       return 1;
    }
 
-   const auto ctx = ns::make_ctx(model.get(), N_CTX, N_BATCH, N_SEQ);
+   const auto ctx = ns::make_ctx(model.get(), n_ctx, N_BATCH, N_SEQ);
    if (!ctx) {
       std::fprintf(stderr, "failed to create context\n");
       return 1;
