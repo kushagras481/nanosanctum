@@ -13,6 +13,8 @@ constexpr uint32_t N_SEQ = 8;
 constexpr ns::seq_id PIN_A = 4;
 constexpr ns::seq_id PIN_B = 5;
 constexpr ns::seq_id PROBE = 7;
+constexpr ns::seq_id FAR_A = 200;
+constexpr ns::seq_id FAR_B = 255;
 constexpr llama_token TOK = 100;
 
 struct rig {
@@ -34,8 +36,16 @@ struct rig {
       l.append(seq, n);
    }
 
-   void share(ns::seq_id src, ns::seq_id dst, uint32_t n) {
-      llama_memory_seq_cp(llama_get_memory(ctx), src, dst, 0, static_cast<llama_pos>(n));
+   void share(ns::seq_id src, ns::seq_id dst, uint32_t n) { share(src, dst, 0, n); }
+
+   void share(ns::seq_id src, ns::seq_id dst, uint32_t p0, uint32_t p1) {
+      llama_memory_seq_cp(llama_get_memory(ctx), src, dst, static_cast<llama_pos>(p0),
+                          static_cast<llama_pos>(p1));
+   }
+
+   void cut(ns::seq_id seq, uint32_t p0, uint32_t p1) {
+      CHECK(llama_memory_seq_rm(llama_get_memory(ctx), seq, static_cast<llama_pos>(p0),
+                                static_cast<llama_pos>(p1)));
    }
 
    void drop(ns::seq_id seq) {
@@ -111,6 +121,53 @@ void run(rig &r) {
    l.release(3);
    r.drop(3);
    CHECK(l.used() == 0);
+
+   CHECK(l.admit(0, 60));
+   r.grow(0, 60);
+   const auto tail = l.seal(0, 60);
+   r.share(0, FAR_A, 0, 60);
+   l.release(0);
+   r.drop(0);
+   r.probe();
+
+   const auto head = l.split(tail, 25);
+   r.share(FAR_A, FAR_B, 0, 25);
+   r.cut(FAR_A, 0, 25);
+   CHECK(l.used() == 60);
+   r.probe();
+
+   CHECK(l.admit(1, 50));
+   r.grow(1, 40);
+   CHECK(l.used() == 100);
+   CHECK(l.rebase(1, head) == 25);
+   r.cut(1, 0, 25);
+   r.share(FAR_B, 1, 0, 25);
+   CHECK(l.used() == 75 && l.seq_len(1) == 40);
+   r.probe();
+   r.grow(1, 10);
+   r.probe();
+
+   CHECK(l.admit(2, 70));
+   r.grow(2, 10);
+   CHECK(l.rebase(2, tail) == 60);
+   r.cut(2, 0, 60);
+   r.share(FAR_B, 2, 0, 25);
+   r.share(FAR_A, 2, 25, 60);
+   CHECK(l.seq_len(2) == 60);
+   r.grow(2, 10);
+   r.probe();
+
+   l.release(1);
+   r.drop(1);
+   l.release(2);
+   r.drop(2);
+   CHECK(l.unpin(tail) == 35);
+   r.drop(FAR_A);
+   r.probe();
+   CHECK(l.unpin(head) == 25);
+   r.drop(FAR_B);
+   CHECK(l.used() == 0);
+
    CHECK(r.decode(PROBE, 0, l.cap()) == 0);
    CHECK(r.decode(PROBE, l.cap(), 1) == 1);
 }

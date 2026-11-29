@@ -16,11 +16,15 @@ public:
    [[nodiscard]] bool admit(seq_id seq, uint32_t n_rsv, std::optional<seg_id> base = std::nullopt);
    void append(seq_id seq, uint32_t n);
    seg_id seal(seq_id seq, uint32_t n);
+   seg_id split(seg_id seg, uint32_t n);
+   uint32_t rebase(seq_id seq, seg_id base);
    uint32_t release(seq_id seq);
    uint32_t unpin(seg_id seg);
 
    uint32_t reclaimable(seg_id seg) const;
+   uint32_t refs(seg_id seg) const { return seg_at(seg).refs; }
    uint32_t seg_end(seg_id seg) const;
+   uint32_t base_len(seq_id seq) const;
    uint32_t seq_len(seq_id seq) const;
 
    uint32_t cap() const { return cap_; }

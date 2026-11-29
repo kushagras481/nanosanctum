@@ -1,5 +1,6 @@
 #include "kv_ledger.h"
 
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 
@@ -70,6 +71,46 @@ seg_id kv_ledger::seal(seq_id seq, uint32_t n) {
    return id;
 }
 
+seg_id kv_ledger::split(seg_id seg, uint32_t n) {
+   auto &tail = seg_at(seg);
+   if (!tail.pinned || n == 0 || n >= tail.len) {
+      throw std::logic_error("invalid split");
+   }
+   const seg_id id = next_++;
+   segs_.emplace(id, seg_state{n, 1, true, tail.up});
+   tail.up = id;
+   tail.len -= n;
+   return id;
+}
+
+uint32_t kv_ledger::rebase(seq_id seq, seg_id base) {
+   auto &s = seq_at(seq);
+   uint32_t n = 0;
+   std::optional<seg_id> at = base;
+   while (at != s.base) {
+      if (!at) {
+         throw std::logic_error("segment does not extend the current base");
+      }
+      const auto &g = seg_at(*at);
+      n += g.len;
+      at = g.up;
+   }
+   if (n > s.rsv) {
+      throw std::logic_error("rebase exceeds reservation");
+   }
+   seg_at(base).refs++;
+   if (s.base) {
+      seg_at(*s.base).refs--;
+   }
+   const uint32_t n_dup = std::min(n, s.used);
+   s.base = base;
+   s.rsv -= n;
+   s.used -= n_dup;
+   committed_ -= n;
+   used_ -= n_dup;
+   return n;
+}
+
 uint32_t kv_ledger::release(seq_id seq) {
    const seq_state s = seq_at(seq);
    seqs_.erase(seq);
@@ -135,9 +176,11 @@ uint32_t kv_ledger::seg_end(seg_id seg) const {
    return n;
 }
 
-uint32_t kv_ledger::seq_len(seq_id seq) const {
+uint32_t kv_ledger::base_len(seq_id seq) const {
    const auto &s = seq_at(seq);
-   return s.used + (s.base ? seg_end(*s.base) : 0);
+   return s.base ? seg_end(*s.base) : 0;
 }
+
+uint32_t kv_ledger::seq_len(seq_id seq) const { return base_len(seq) + seq_at(seq).used; }
 
 }
