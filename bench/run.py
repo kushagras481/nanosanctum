@@ -63,6 +63,8 @@ class monitor:
       total = self.beg["MemTotal"]
       return {
          "base_used": (total - self.beg["MemAvailable"]) * 1024,
+         "base_free": self.beg["MemFree"] * 1024,
+         "base_cache": self.beg["Cached"] * 1024,
          "peak_used": (total - self.mins["MemAvailable"]) * 1024,
          "min_free": self.mins["MemFree"] * 1024,
          "swap_grow": (self.beg["SwapFree"] - self.mins["SwapFree"]) * 1024,
