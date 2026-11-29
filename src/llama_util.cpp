@@ -1,0 +1,61 @@
+#include "llama_util.h"
+
+namespace ns {
+
+namespace {
+
+constexpr int32_t ALL_LAYERS = 999;
+
+}
+
+llama_model_ptr load_model(const char *path) {
+   auto mp = llama_model_default_params();
+   mp.n_gpu_layers = ALL_LAYERS;
+   return llama_model_ptr{llama_model_load_from_file(path, mp)};
+}
+
+llama_context_ptr make_ctx(llama_model *model, uint32_t n_ctx, uint32_t n_batch, uint32_t n_seq) {
+   auto cp = llama_context_default_params();
+   cp.n_ctx = n_ctx;
+   cp.n_batch = n_batch;
+   cp.n_seq_max = n_seq;
+   cp.kv_unified = true;
+   return llama_context_ptr{llama_init_from_model(model, cp)};
+}
+
+bool push(llama_batch_ext *b, llama_seq_id seq, llama_token tok, llama_pos pos, bool out) {
+   const int32_t i = llama_batch_ext_add_token(b, seq, tok);
+   if (i < 0 || !llama_batch_ext_set_pos(b, i, &pos)) {
+      return false;
+   }
+   return !out || llama_batch_ext_set_output_logits(b, i, true);
+}
+
+std::vector<llama_token> tokenize(const llama_vocab *vocab, std::string_view txt) {
+   const auto len = static_cast<int32_t>(txt.size());
+   const int32_t n = -llama_tokenize(vocab, txt.data(), len, nullptr, 0, true, true);
+   if (n <= 0) {
+      return {};
+   }
+   std::vector<llama_token> toks(n);
+   if (llama_tokenize(vocab, txt.data(), len, toks.data(), n, true, true) != n) {
+      return {};
+   }
+   return toks;
+}
+
+std::optional<std::string> piece(const llama_vocab *vocab, llama_token tok) {
+   std::string buf(128, '\0');
+   int32_t n = llama_token_to_piece(vocab, tok, buf.data(), buf.size(), 0, false);
+   if (n < 0) {
+      buf.resize(-n);
+      n = llama_token_to_piece(vocab, tok, buf.data(), buf.size(), 0, false);
+   }
+   if (n < 0) {
+      return std::nullopt;
+   }
+   buf.resize(n);
+   return buf;
+}
+
+}

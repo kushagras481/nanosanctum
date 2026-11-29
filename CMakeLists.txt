@@ -22,8 +22,12 @@ add_library(ns_core STATIC src/kv_ledger.cpp src/scheduler.cpp)
 target_include_directories(ns_core PUBLIC src)
 target_link_libraries(ns_core PUBLIC ns_opts)
 
+add_library(ns_llama STATIC src/llama_util.cpp)
+target_include_directories(ns_llama PUBLIC src)
+target_link_libraries(ns_llama PUBLIC ns_opts llama)
+
 add_executable(ns_smoke src/smoke.cpp)
-target_link_libraries(ns_smoke PRIVATE ns_opts llama)
+target_link_libraries(ns_smoke PRIVATE ns_llama)
 
 enable_testing()
 foreach(t kv_ledger scheduler)
