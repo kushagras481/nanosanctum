@@ -1,0 +1,137 @@
+#include "check.h"
+#include "kv_ledger.h"
+#include "llama_util.h"
+
+#include <cstdio>
+#include <filesystem>
+
+namespace {
+
+constexpr int SKIP = 77;
+constexpr uint32_t N_CTX = 256;
+constexpr uint32_t N_SEQ = 8;
+constexpr ns::seq_id PIN_A = 4;
+constexpr ns::seq_id PIN_B = 5;
+constexpr ns::seq_id PROBE = 7;
+constexpr llama_token TOK = 100;
+
+struct rig {
+   llama_context *ctx;
+   llama_batch_ext *batch;
+   ns::kv_ledger l;
+   uint32_t n_probes = 0;
+
+   int decode(ns::seq_id seq, uint32_t pos, uint32_t n) {
+      llama_batch_ext_clear(batch);
+      for (uint32_t i = 0; i < n; i++) {
+         CHECK(ns::push(batch, seq, TOK, static_cast<llama_pos>(pos + i), false));
+      }
+      return llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
+   }
+
+   void grow(ns::seq_id seq, uint32_t n) {
+      CHECK(decode(seq, l.seq_len(seq), n) == 0);
+      l.append(seq, n);
+   }
+
+   void share(ns::seq_id src, ns::seq_id dst, uint32_t n) {
+      llama_memory_seq_cp(llama_get_memory(ctx), src, dst, 0, static_cast<llama_pos>(n));
+   }
+
+   void drop(ns::seq_id seq) {
+      CHECK(llama_memory_seq_rm(llama_get_memory(ctx), seq, -1, -1));
+   }
+
+   void probe() {
+      const uint32_t n_free = l.cap() - l.used();
+      CHECK(n_free > 0 && n_free < llama_n_batch(ctx));
+      CHECK(decode(PROBE, 0, n_free + 1) == 1);
+      CHECK(llama_memory_seq_pos_max(llama_get_memory(ctx), PROBE) == -1);
+      CHECK(decode(PROBE, 0, n_free) == 0);
+      drop(PROBE);
+      n_probes++;
+   }
+};
+
+void run(rig &r) {
+   auto &l = r.l;
+
+   CHECK(l.admit(0, 80));
+   r.grow(0, 64);
+   r.probe();
+
+   const auto a = l.seal(0, 64);
+   r.share(0, PIN_A, 64);
+   r.probe();
+
+   for (ns::seq_id s = 1; s < 4; s++) {
+      CHECK(l.admit(s, 30, a));
+      r.share(PIN_A, s, l.seg_end(a));
+      r.grow(s, 10);
+   }
+   CHECK(l.used() == 94);
+   r.probe();
+
+   const auto b = l.seal(1, 10);
+   r.share(1, PIN_B, l.seg_end(b));
+   r.grow(1, 7);
+   CHECK(l.used() == 101);
+   r.probe();
+
+   l.release(2);
+   r.drop(2);
+   CHECK(l.used() == 91);
+   r.probe();
+
+   l.release(0);
+   r.drop(0);
+   l.unpin(a);
+   r.drop(PIN_A);
+   CHECK(l.used() == 91);
+   r.probe();
+
+   l.release(1);
+   r.drop(1);
+   CHECK(l.used() == 84);
+   r.probe();
+
+   CHECK(l.admit(2, 20, b));
+   r.share(PIN_B, 2, l.seg_end(b));
+   r.grow(2, 20);
+   l.unpin(b);
+   r.drop(PIN_B);
+   CHECK(l.used() == 104);
+   r.probe();
+
+   l.release(2);
+   r.drop(2);
+   CHECK(l.used() == 74);
+   r.probe();
+
+   l.release(3);
+   r.drop(3);
+   CHECK(l.used() == 0);
+   CHECK(r.decode(PROBE, 0, l.cap()) == 0);
+   CHECK(r.decode(PROBE, l.cap(), 1) == 1);
+}
+
+}
+
+int main(int argc, char **argv) {
+   if (argc != 2 || !std::filesystem::exists(argv[1])) {
+      std::fprintf(stderr, "model not found\n");
+      return SKIP;
+   }
+   const ns::backend be;
+   const auto model = ns::load_model(argv[1]);
+   CHECK(model);
+   const auto ctx = ns::make_ctx(model.get(), N_CTX, N_CTX, N_SEQ);
+   CHECK(ctx);
+   const ns::batch_ptr batch{llama_batch_ext_init(ctx.get())};
+   CHECK(batch);
+
+   rig r{ctx.get(), batch.get(), ns::kv_ledger{llama_n_ctx(ctx.get())}};
+   run(r);
+   std::printf("cap=%u probes=%u\n", r.l.cap(), r.n_probes);
+   return 0;
+}

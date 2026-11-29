@@ -35,3 +35,12 @@ foreach(t kv_ledger scheduler)
    target_link_libraries(test_${t} PRIVATE ns_core)
    add_test(NAME ${t} COMMAND test_${t})
 endforeach()
+
+set(NS_MODEL "${CMAKE_CURRENT_SOURCE_DIR}/models/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
+   CACHE FILEPATH "Model used by the model-backed tests")
+foreach(t kv_real)
+   add_executable(test_${t} tests/test_${t}.cpp)
+   target_link_libraries(test_${t} PRIVATE ns_core ns_llama)
+   add_test(NAME ${t} COMMAND test_${t} ${NS_MODEL})
+   set_tests_properties(${t} PROPERTIES SKIP_RETURN_CODE 77 LABELS model)
+endforeach()
