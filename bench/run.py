@@ -111,8 +111,9 @@ def n_agents(path):
 
 
 def ns_job(a, n_hold):
+   fit = [a.limit_mb, a.reserve_mb] if a.limit_mb else []
    return {
-      "cmd": [a.ns_bench, a.model, a.workload, a.n_ctx, a.n_batch, a.n_prefill, n_hold],
+      "cmd": [a.ns_bench, a.model, a.workload, a.n_ctx, a.n_batch, a.n_prefill, n_hold, *fit],
       "client": None,
    }
 
@@ -175,6 +176,8 @@ def main():
    p.add_argument("--n-batch", type=int, default=512)
    p.add_argument("--n-prefill", type=int, default=128)
    p.add_argument("--n-hold", type=int, default=128)
+   p.add_argument("--limit-mb", type=int, default=0)
+   p.add_argument("--reserve-mb", type=int, default=0)
    p.add_argument("--floor-mib", type=int, default=250)
    p.add_argument("--settle", type=float, default=5)
    p.add_argument("--timeout", type=float, default=1800)
