@@ -2,8 +2,10 @@
 #include "check.h"
 
 #include <cstdint>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -54,11 +56,33 @@ void test_never_over() {
    }
 }
 
+void test_open_largest() {
+   std::vector<uint32_t> tried;
+   const auto open = [&](uint32_t max) {
+      return [&tried, max](uint32_t n) {
+         tried.push_back(n);
+         return n <= max ? std::optional{n} : std::nullopt;
+      };
+   };
+   CHECK(ns::open_largest(4096, open(4096)) == 4096u);
+   CHECK((tried == std::vector<uint32_t>{4096}));
+   tried.clear();
+   CHECK(ns::open_largest(4352, open(2500)) == 2304u);
+   CHECK((tried == std::vector<uint32_t>{4352, 3328, 2304}));
+   tried.clear();
+   CHECK(!ns::open_largest(1280, open(0)));
+   CHECK((tried == std::vector<uint32_t>{1280, 256}));
+   tried.clear();
+   CHECK(!ns::open_largest(0, open(0)));
+   CHECK(tried.empty());
+}
+
 }
 
 int main() {
    test_parse();
    test_fit();
    test_never_over();
+   test_open_largest();
    return 0;
 }

@@ -1,5 +1,7 @@
 #include "engine.h"
 
+#include "budget.h"
+
 #include <algorithm>
 #include <stdexcept>
 #include <string>
@@ -9,11 +11,26 @@ namespace ns {
 
 namespace {
 
+llama_context_ptr fit_ctx(llama_model *model, const engine_cfg &cfg) {
+   const auto mem = read_mem();
+   if (!mem) {
+      throw std::runtime_error("system memory use is unavailable");
+   }
+   const uint32_t n = fit_cells(cfg.mem_limit, mem->used() + cfg.mem_reserve, cell_bytes(model),
+                                cfg.n_ctx);
+   return open_largest(n, [&](uint32_t n_ctx) -> llama_context_ptr {
+      auto ctx = make_ctx(model, n_ctx, cfg.n_batch, cfg.n_slots);
+      const auto now = read_mem();
+      return ctx && now && now->used() <= cfg.mem_limit ? std::move(ctx) : nullptr;
+   });
+}
+
 llama_context_ptr open_ctx(llama_model *model, const engine_cfg &cfg) {
    if (static_cast<size_t>(cfg.n_slots) + cfg.n_hold > llama_max_parallel_sequences()) {
       throw std::invalid_argument("too many slots and cached segments");
    }
-   auto ctx = make_ctx(model, cfg.n_ctx, cfg.n_batch, cfg.n_slots);
+   auto ctx = cfg.mem_limit > 0 ? fit_ctx(model, cfg)
+                                : make_ctx(model, cfg.n_ctx, cfg.n_batch, cfg.n_slots);
    if (!ctx) {
       throw std::runtime_error("failed to create context");
    }

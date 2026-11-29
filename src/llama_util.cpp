@@ -33,6 +33,18 @@ llama_model_ptr load_model(const char *path) {
    return llama_model_ptr{llama_model_load_from_file(path, mp)};
 }
 
+uint64_t cell_bytes(const llama_model *model) {
+   if (llama_model_is_recurrent(model) || llama_model_is_hybrid(model) ||
+       llama_model_n_swa(model) > 0) {
+      return 0;
+   }
+   const auto cp = llama_context_default_params();
+   const int64_t n_head = llama_model_n_head(model);
+   const int64_t n = llama_model_n_embd(model) / n_head * llama_model_n_head_kv(model);
+   const uint64_t layer = ggml_row_size(cp.type_k, n) + ggml_row_size(cp.type_v, n);
+   return layer * static_cast<uint64_t>(llama_model_n_layer(model));
+}
+
 llama_context_ptr make_ctx(llama_model *model, uint32_t n_ctx, uint32_t n_batch, uint32_t n_seq) {
    auto cp = llama_context_default_params();
    cp.n_ctx = n_ctx;

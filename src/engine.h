@@ -17,6 +17,8 @@ struct engine_cfg {
    uint32_t n_prefill;
    uint32_t n_hold;
    bool ignore_eog = false;
+   uint64_t mem_limit = 0;
+   uint64_t mem_reserve = 0;
 };
 
 struct event {

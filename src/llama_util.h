@@ -26,6 +26,7 @@ struct backend {
 };
 
 llama_model_ptr load_model(const char *path);
+uint64_t cell_bytes(const llama_model *model);
 llama_context_ptr make_ctx(llama_model *model, uint32_t n_ctx, uint32_t n_batch, uint32_t n_seq);
 bool push(llama_batch_ext *b, llama_seq_id seq, llama_token tok, llama_pos pos, bool out);
 std::vector<llama_token> tokenize(const llama_vocab *vocab, std::string_view txt, bool bos = true,

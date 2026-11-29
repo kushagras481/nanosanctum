@@ -16,6 +16,7 @@ constexpr ns::seq_id PROBE = 7;
 constexpr ns::seq_id FAR_A = 200;
 constexpr ns::seq_id FAR_B = 255;
 constexpr llama_token TOK = 100;
+constexpr uint64_t META_MAX = 64;
 
 struct rig {
    llama_context *ctx;
@@ -170,6 +171,20 @@ void run(rig &r) {
    CHECK(r.decode(PROBE, l.cap(), 1) == 1);
 }
 
+void check_cell_bytes(rig &r, const llama_model *model) {
+   r.drop(PROBE);
+   CHECK(r.decode(PROBE, 0, 64) == 0);
+   const uint64_t half = llama_state_seq_get_size(r.ctx, PROBE);
+   CHECK(r.decode(PROBE, 64, 64) == 0);
+   const uint64_t full = llama_state_seq_get_size(r.ctx, PROBE);
+   const uint64_t cell = ns::cell_bytes(model);
+   const uint64_t real = (full - half) / 64;
+   std::printf("cell=%llu real=%llu\n", static_cast<unsigned long long>(cell),
+               static_cast<unsigned long long>(real));
+   CHECK(cell > 0 && real >= cell && real < cell + META_MAX);
+   r.drop(PROBE);
+}
+
 }
 
 int main(int argc, char **argv) {
@@ -187,6 +202,7 @@ int main(int argc, char **argv) {
 
    rig r{ctx.get(), batch.get(), ns::kv_ledger{llama_n_ctx(ctx.get())}};
    run(r);
+   check_cell_bytes(r, model.get());
    std::printf("cap=%u probes=%u\n", r.l.cap(), r.n_probes);
    return 0;
 }
