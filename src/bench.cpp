@@ -10,6 +10,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -113,6 +114,7 @@ bool warm_up(ns::engine &e) {
 bool run(ns::engine &e, const workload &w) {
    std::vector<agent> agents(w.turns.size());
    std::unordered_map<ns::req_id, size_t> reqs;
+   std::vector<size_t> sent;
    const auto send = [&](size_t id) {
       auto &a = agents[id];
       const auto &msg = w.turns[id][a.turn];
@@ -120,6 +122,10 @@ bool run(ns::engine &e, const workload &w) {
       a.n_prompt = a.toks.size();
       a.first.reset();
       a.sent = clk::now();
+      sent.push_back(id);
+   };
+   const auto deliver = [&](size_t id) {
+      const auto &a = agents[id];
       const auto req = e.submit(a.toks, w.n_gen);
       if (!req) {
          std::fprintf(stderr, "agent %zu turn %zu does not fit\n", id, a.turn);
@@ -135,14 +141,22 @@ bool run(ns::engine &e, const workload &w) {
    const auto beg = clk::now();
    for (size_t id = 0; id < agents.size(); id++) {
       agents[id].toks = w.sys;
-      if (!send(id)) {
+      send(id);
+   }
+   while (!e.idle() || !sent.empty()) {
+      const auto arrivals = std::exchange(sent, {});
+      size_t n = 0;
+      if (e.idle() && !deliver(arrivals[n++])) {
          return false;
       }
-   }
-   while (!e.idle()) {
       const auto evs = e.step();
       const auto now = clk::now();
       use.add(e.sched());
+      while (n < arrivals.size()) {
+         if (!deliver(arrivals[n++])) {
+            return false;
+         }
+      }
       for (const auto &ev : evs) {
          const size_t id = reqs.at(ev.req);
          auto &a = agents[id];
@@ -156,8 +170,8 @@ bool run(ns::engine &e, const workload &w) {
          reqs.erase(ev.req);
          std::printf("%zu,%zu,%zu,%zu,%.3f,%.3f\n", id, a.turn, a.n_prompt,
                      a.toks.size() - a.n_prompt, ms(a.sent, *a.first), ms(a.sent, now));
-         if (++a.turn < w.turns[id].size() && !send(id)) {
-            return false;
+         if (++a.turn < w.turns[id].size()) {
+            send(id);
          }
       }
    }
