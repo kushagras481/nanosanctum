@@ -132,7 +132,6 @@ void run(rig &r) {
 
    const auto head = l.split(tail, 25);
    r.share(FAR_A, FAR_B, 0, 25);
-   r.cut(FAR_A, 0, 25);
    CHECK(l.used() == 60);
    r.probe();
 
@@ -151,8 +150,7 @@ void run(rig &r) {
    r.grow(2, 10);
    CHECK(l.rebase(2, tail) == 60);
    r.cut(2, 0, 60);
-   r.share(FAR_B, 2, 0, 25);
-   r.share(FAR_A, 2, 25, 60);
+   r.share(FAR_A, 2, 0, 60);
    CHECK(l.seq_len(2) == 60);
    r.grow(2, 10);
    r.probe();
