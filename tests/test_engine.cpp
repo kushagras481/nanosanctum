@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -12,7 +13,7 @@ namespace {
 
 constexpr int SKIP = 77;
 constexpr uint32_t N_GEN = 6;
-constexpr ns::engine_cfg CFG{512, 4, 64, 16};
+constexpr ns::engine_cfg CFG{512, 4, 64, 16, 0};
 
 struct quiz {
    const char *country;
@@ -33,18 +34,146 @@ struct answer {
    bool done = false;
 };
 
+struct agent {
+   const char *name;
+   const char *city;
+   std::vector<ns::token> toks;
+};
+
+void fill(ns::engine &e) {
+   CHECK(e.idle());
+   CHECK(e.submit(std::vector<ns::token>(e.sched().ledger().cap(), 100), 1));
+   size_t n_done = 0;
+   while (!e.idle()) {
+      for (const auto &ev : e.step()) {
+         n_done += ev.done;
+      }
+   }
+   CHECK(n_done == 1);
 }
 
-int main(int argc, char **argv) {
-   if (argc != 2 || !std::filesystem::exists(argv[1])) {
-      std::fprintf(stderr, "model not found\n");
-      return SKIP;
+size_t ask(ns::engine &e, const llama_vocab *vocab, std::vector<agent> &agents,
+           const std::string &pre, const std::string &post) {
+   std::map<ns::req_id, size_t> reqs;
+   std::vector<answer> ans;
+   for (size_t i = 0; i < agents.size(); i++) {
+      auto &a = agents[i];
+      std::string txt = pre;
+      if (a.toks.empty()) {
+         txt += std::string{a.name} + " lives in " + a.city + ".";
+      }
+      auto toks = ns::tokenize(vocab, txt + " " + a.name + post);
+      if (!a.toks.empty() && toks.front() == llama_vocab_bos(vocab)) {
+         toks.erase(toks.begin());
+      }
+      a.toks.insert(a.toks.end(), toks.begin(), toks.end());
+      const auto id = e.submit(a.toks, N_GEN);
+      CHECK(id);
+      reqs.emplace(*id, i);
+      ans.push_back({a.city, {}});
    }
-   const ns::backend be;
-   const auto model = ns::load_model(argv[1]);
-   CHECK(model);
-   const llama_vocab *vocab = llama_model_get_vocab(model.get());
-   ns::engine e{model.get(), CFG};
+   while (!e.idle()) {
+      for (const auto &ev : e.step()) {
+         const size_t i = reqs.at(ev.req);
+         const auto txt = ns::piece(vocab, ev.tok);
+         CHECK(txt);
+         ans[i].txt += *txt;
+         ans[i].done = ev.done;
+         agents[i].toks.push_back(ev.tok);
+      }
+   }
+   size_t n_cached = 0;
+   for (size_t i = 0; i < agents.size(); i++) {
+      std::printf("%s:%s\n", agents[i].name, ans[i].txt.c_str());
+      CHECK(ans[i].done && ans[i].txt.find(ans[i].want) != std::string::npos);
+      n_cached += agents[i].toks.size() - 1;
+   }
+   return n_cached;
+}
+
+void run_turns(llama_model *model, uint32_t n_hold) {
+   const llama_vocab *vocab = llama_model_get_vocab(model);
+   ns::engine e{model, {4096, 4, 256, 64, n_hold}};
+   std::vector<agent> agents{
+      {"Alice", "Paris", {}}, {"Bob", "Tokyo", {}}, {"Carol", "Cairo", {}}, {"David", "Berlin", {}}};
+
+   std::string sys;
+   for (uint32_t i = 0; i < 80; i++) {
+      sys += "The sky is blue. ";
+   }
+   const size_t n_sys = ns::tokenize(vocab, sys).size() - 1;
+   CHECK(n_sys > 256);
+
+   size_t n_prev = ask(e, vocab, agents, sys, "'s home city is");
+   const auto first = e.sched().cache().stats();
+   for (uint32_t turn = 0; turn < 2; turn++) {
+      const auto before = e.sched().cache().stats();
+      const size_t n_cached = ask(e, vocab, agents, " That is correct.", " lives in the city of");
+      const auto after = e.sched().cache().stats();
+      CHECK(after.n_hit - before.n_hit == (n_hold > 0 ? n_prev : 0));
+      n_prev = n_cached;
+   }
+
+   const auto &st = e.sched().cache().stats();
+   std::printf("hold=%u sys=%zu first_skip=%llu first_dedup=%llu hit=%llu used=%u nodes=%zu\n",
+               n_hold, n_sys, static_cast<unsigned long long>(first.n_skip),
+               static_cast<unsigned long long>(first.n_dedup),
+               static_cast<unsigned long long>(st.n_hit), e.sched().ledger().used(),
+               e.sched().cache().n_nodes());
+   if (n_hold > 0) {
+      CHECK(first.n_skip + first.n_dedup >= 3 * n_sys && first.n_skip > 2 * n_sys);
+      CHECK(e.sched().ledger().used() + 3 * n_sys <= n_prev);
+   }
+   else {
+      CHECK(first.n_skip + first.n_dedup == 0 && e.sched().ledger().used() == 0);
+   }
+   fill(e);
+}
+
+void run_pressure(llama_model *model) {
+   ns::engine e{model, {256, 4, 64, 16, 6}};
+   std::mt19937 rng{1};
+   std::vector<std::vector<ns::token>> past{{100}};
+   std::map<ns::req_id, size_t> reqs;
+   uint32_t n_left = 60;
+   const uint32_t cap = e.sched().ledger().cap();
+   uint32_t peak = 0;
+   uint32_t n_whole = 0;
+   while (n_left > 0 || !e.idle()) {
+      if (n_left > 0 && e.sched().n_waiting() < 3) {
+         const auto &h = past[rng() % past.size()];
+         std::vector<ns::token> toks{h.begin(), h.begin() + std::min<size_t>(h.size(), 160)};
+         const bool whole = rng() % 8 == 0;
+         size_t n_new = whole ? cap - toks.size() : 1 + rng() % 40;
+         while (n_new-- > 0) {
+            toks.push_back(static_cast<ns::token>(100 + rng() % 3));
+         }
+         const auto id = e.submit(toks, whole ? 1 : 1 + rng() % 16);
+         n_whole += whole;
+         CHECK(id);
+         reqs.emplace(*id, past.size());
+         past.push_back(std::move(toks));
+         n_left--;
+      }
+      for (const auto &ev : e.step()) {
+         past[reqs.at(ev.req)].push_back(ev.tok);
+      }
+      peak = std::max(peak, e.sched().ledger().used());
+   }
+   const auto &st = e.sched().cache().stats();
+   std::printf("pressure: peak=%u/%u whole=%u hit=%llu skip=%llu dedup=%llu evict=%llu\n",
+               peak, cap, n_whole,
+               static_cast<unsigned long long>(st.n_hit),
+               static_cast<unsigned long long>(st.n_skip),
+               static_cast<unsigned long long>(st.n_dedup),
+               static_cast<unsigned long long>(st.n_evict));
+   CHECK(peak == cap && n_whole > 1 && st.n_hit > 0 && st.n_evict > 0);
+   fill(e);
+}
+
+void run_quiz(llama_model *model) {
+   const llama_vocab *vocab = llama_model_get_vocab(model);
+   ns::engine e{model, CFG};
 
    CHECK(e.step().empty());
    CHECK(!e.submit({-1}, 1));
@@ -98,11 +227,22 @@ int main(int argc, char **argv) {
                n_peak, n_mixed, used, n_max);
    CHECK(n_peak > 1 && n_mixed > 0);
    CHECK(e.sched().ledger().committed() == 0);
+   fill(e);
+}
 
-   const auto full = e.submit(std::vector<ns::token>(e.sched().ledger().cap(), 100), 1);
-   CHECK(full);
-   while (!e.idle()) {
-      (void)e.step();
+}
+
+int main(int argc, char **argv) {
+   if (argc != 2 || !std::filesystem::exists(argv[1])) {
+      std::fprintf(stderr, "model not found\n");
+      return SKIP;
    }
+   const ns::backend be;
+   const auto model = ns::load_model(argv[1]);
+   CHECK(model);
+   run_quiz(model.get());
+   run_turns(model.get(), 0);
+   run_turns(model.get(), 32);
+   run_pressure(model.get());
    return 0;
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "kv_mem.h"
 #include "llama_util.h"
 #include "scheduler.h"
 
@@ -14,6 +15,7 @@ struct engine_cfg {
    uint32_t n_slots;
    uint32_t n_batch;
    uint32_t n_prefill;
+   uint32_t n_hold;
 };
 
 struct event {
@@ -21,6 +23,18 @@ struct event {
    token tok;
    bool eog;
    bool done;
+};
+
+class llama_mem : public kv_mem {
+public:
+   explicit llama_mem(llama_context *ctx) : mem_{llama_get_memory(ctx)} {}
+
+   void copy(seq_id src, seq_id dst, uint32_t p0, uint32_t p1) override;
+   void remove(seq_id seq, uint32_t p0, uint32_t p1) override;
+   void clear(seq_id seq) override;
+
+private:
+   llama_memory_t mem_;
 };
 
 class engine {
@@ -36,6 +50,7 @@ public:
 private:
    const llama_vocab *vocab_;
    llama_context_ptr ctx_;
+   llama_mem mem_;
    batch_ptr batch_;
    llama_sampler_ptr smpl_;
    scheduler sched_;

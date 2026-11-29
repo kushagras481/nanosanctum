@@ -10,6 +10,9 @@ namespace ns {
 namespace {
 
 llama_context_ptr open_ctx(llama_model *model, const engine_cfg &cfg) {
+   if (static_cast<size_t>(cfg.n_slots) + cfg.n_hold > llama_max_parallel_sequences()) {
+      throw std::invalid_argument("too many slots and cached segments");
+   }
    auto ctx = make_ctx(model, cfg.n_ctx, cfg.n_batch, cfg.n_slots);
    if (!ctx) {
       throw std::runtime_error("failed to create context");
@@ -19,10 +22,28 @@ llama_context_ptr open_ctx(llama_model *model, const engine_cfg &cfg) {
 
 }
 
+void llama_mem::copy(seq_id src, seq_id dst, uint32_t p0, uint32_t p1) {
+   llama_memory_seq_cp(mem_, src, dst, static_cast<llama_pos>(p0), static_cast<llama_pos>(p1));
+}
+
+void llama_mem::remove(seq_id seq, uint32_t p0, uint32_t p1) {
+   if (!llama_memory_seq_rm(mem_, seq, static_cast<llama_pos>(p0), static_cast<llama_pos>(p1))) {
+      throw std::runtime_error("failed to remove cached cells");
+   }
+}
+
+void llama_mem::clear(seq_id seq) {
+   if (!llama_memory_seq_rm(mem_, seq, -1, -1)) {
+      throw std::runtime_error("failed to clear a sequence");
+   }
+}
+
 engine::engine(llama_model *model, const engine_cfg &cfg)
-    : vocab_{llama_model_get_vocab(model)}, ctx_{open_ctx(model, cfg)},
+    : vocab_{llama_model_get_vocab(model)}, ctx_{open_ctx(model, cfg)}, mem_{ctx_.get()},
       batch_{llama_batch_ext_init(ctx_.get())}, smpl_{llama_sampler_init_greedy()},
-      sched_{{llama_n_ctx(ctx_.get()), cfg.n_slots, llama_n_batch(ctx_.get()), cfg.n_prefill}} {
+      sched_{{llama_n_ctx(ctx_.get()), cfg.n_slots, llama_n_batch(ctx_.get()), cfg.n_prefill,
+              cfg.n_hold},
+             mem_} {
    if (!batch_ || !smpl_) {
       throw std::runtime_error("failed to create batch or sampler");
    }
@@ -68,9 +89,6 @@ std::vector<event> engine::step() {
       const bool eog = llama_vocab_is_eog(vocab_, tok);
       const req_id req = sched_.req_at(seq);
       const bool done = sched_.accept(seq, tok, eog);
-      if (done && !llama_memory_seq_rm(llama_get_memory(ctx_.get()), seq, -1, -1)) {
-         throw std::runtime_error("failed to clear a finished sequence");
-      }
       evs.push_back({req, tok, eog, done});
    }
    return evs;

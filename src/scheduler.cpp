@@ -6,7 +6,9 @@
 
 namespace ns {
 
-scheduler::scheduler(const sched_cfg &cfg) : cfg_{cfg}, kv_{cfg.n_cells}, slots_(cfg.n_slots) {
+scheduler::scheduler(const sched_cfg &cfg, kv_mem &mem)
+    : cfg_{cfg}, mem_{mem}, kv_{cfg.n_cells},
+      cache_{kv_, mem_, static_cast<seq_id>(cfg.n_slots), cfg.n_hold}, slots_(cfg.n_slots) {
    if (cfg.n_cells == 0 || cfg.n_slots == 0 || cfg.n_prefill == 0 || cfg.n_batch < cfg.n_slots) {
       throw std::invalid_argument("invalid scheduler config");
    }
@@ -42,6 +44,16 @@ std::optional<req_id> scheduler::submit(std::vector<token> toks, uint32_t n_gen)
    return id;
 }
 
+void scheduler::join() {
+   for (size_t i = 0; i < slots_.size(); i++) {
+      auto &s = slots_[i];
+      if (s && s->n_past < s->n_prompt) {
+         const size_t len = cache_.join(static_cast<seq_id>(i), s->first(s->n_prompt - 1));
+         s->n_past = std::max(s->n_past, len);
+      }
+   }
+}
+
 void scheduler::admit() {
    while (!wait_.empty()) {
       const auto it = std::ranges::find_if(slots_, [](const auto &s) { return !s.has_value(); });
@@ -49,11 +61,13 @@ void scheduler::admit() {
          return;
       }
       auto &r = wait_.front();
-      if (!kv_.admit(static_cast<seq_id>(it - slots_.begin()), r.n_rsv)) {
+      const size_t n_prompt = r.toks.size();
+      const auto n_past = cache_.admit(static_cast<seq_id>(it - slots_.begin()),
+                                       std::span{r.toks}.first(n_prompt - 1), r.n_rsv);
+      if (!n_past) {
          return;
       }
-      const size_t n_prompt = r.toks.size();
-      it->emplace(slot{r.id, std::move(r.toks), n_prompt, 0, r.n_gen});
+      it->emplace(slot{r.id, std::move(r.toks), n_prompt, *n_past, r.n_gen});
       wait_.pop_front();
    }
 }
@@ -64,6 +78,7 @@ item scheduler::item_at(seq_id seq, size_t pos) const {
 }
 
 std::vector<item> scheduler::plan() {
+   join();
    admit();
 
    std::vector<item> items;
@@ -108,6 +123,12 @@ void scheduler::commit(const std::vector<item> &items) {
       kv_.append(it.seq, 1);
       s.n_past++;
    }
+   for (const auto &it : items) {
+      const auto &s = slot_at(it.seq);
+      if (it.out && s.n_past == s.n_prompt) {
+         cache_.publish(it.seq, s.first(s.n_prompt));
+      }
+   }
 }
 
 bool scheduler::accept(seq_id seq, token tok, bool eog) {
@@ -119,7 +140,9 @@ bool scheduler::accept(seq_id seq, token tok, bool eog) {
    if (!eog && s.toks.size() - s.n_prompt < s.n_gen) {
       return false;
    }
+   cache_.publish(seq, s.first(s.n_past));
    kv_.release(seq);
+   mem_.clear(seq);
    slots_[seq].reset();
    return true;
 }
