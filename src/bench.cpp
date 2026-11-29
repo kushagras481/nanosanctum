@@ -1,0 +1,205 @@
+#include "args.h"
+#include "engine.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <fstream>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace {
+
+constexpr uint32_t N_WARM = 64;
+
+using clk = std::chrono::steady_clock;
+using tokens = std::vector<ns::token>;
+
+struct workload {
+   uint32_t n_gen = 0;
+   tokens sys;
+   std::vector<std::vector<tokens>> turns;
+};
+
+struct agent {
+   tokens toks;
+   size_t turn = 0;
+   size_t n_prompt = 0;
+   clk::time_point sent;
+   std::optional<clk::time_point> first;
+};
+
+struct usage {
+   uint32_t used = 0;
+   uint32_t committed = 0;
+   uint64_t unused = 0;
+   uint64_t idle = 0;
+   uint32_t max_idle = 0;
+   uint64_t n_steps = 0;
+
+   void add(const ns::scheduler &s) {
+      const auto &kv = s.ledger();
+      const uint32_t n_idle = s.cache().n_idle();
+      used = std::max(used, kv.used());
+      committed = std::max(committed, kv.committed());
+      unused += kv.committed() - kv.used();
+      idle += n_idle;
+      max_idle = std::max(max_idle, n_idle);
+      n_steps++;
+   }
+};
+
+tokens read_toks(std::istream &in) {
+   tokens toks;
+   ns::token t;
+   while (in >> t) {
+      toks.push_back(t);
+   }
+   return toks;
+}
+
+std::optional<workload> load(const char *path) {
+   std::ifstream in{path};
+   workload w;
+   std::string line;
+   while (std::getline(in, line)) {
+      std::istringstream ss{line};
+      std::string key;
+      ss >> key;
+      if (key == "gen") {
+         ss >> w.n_gen;
+      }
+      else if (key == "sys") {
+         w.sys = read_toks(ss);
+      }
+      else if (key == "agent") {
+         size_t id = 0;
+         if (!(ss >> id) || id > w.turns.size()) {
+            return std::nullopt;
+         }
+         if (id == w.turns.size()) {
+            w.turns.emplace_back();
+         }
+         w.turns[id].push_back(read_toks(ss));
+      }
+      else {
+         return std::nullopt;
+      }
+   }
+   if (w.n_gen == 0 || w.sys.empty() || w.turns.empty()) {
+      return std::nullopt;
+   }
+   return w;
+}
+
+double ms(clk::time_point beg, clk::time_point end) {
+   return std::chrono::duration<double, std::milli>(end - beg).count();
+}
+
+bool warm_up(ns::engine &e) {
+   if (!e.submit(tokens(N_WARM, 100), 2)) {
+      return false;
+   }
+   while (!e.idle()) {
+      e.step();
+   }
+   return true;
+}
+
+bool run(ns::engine &e, const workload &w) {
+   std::vector<agent> agents(w.turns.size());
+   std::unordered_map<ns::req_id, size_t> reqs;
+   const auto send = [&](size_t id) {
+      auto &a = agents[id];
+      const auto &msg = w.turns[id][a.turn];
+      a.toks.insert(a.toks.end(), msg.begin(), msg.end());
+      a.n_prompt = a.toks.size();
+      a.first.reset();
+      a.sent = clk::now();
+      const auto req = e.submit(a.toks, w.n_gen);
+      if (!req) {
+         std::fprintf(stderr, "agent %zu turn %zu does not fit\n", id, a.turn);
+         return false;
+      }
+      reqs.emplace(*req, id);
+      return true;
+   };
+
+   const auto before = e.sched().cache().stats();
+   usage use;
+   std::printf("agent,turn,n_prompt,n_gen,ttft_ms,total_ms\n");
+   const auto beg = clk::now();
+   for (size_t id = 0; id < agents.size(); id++) {
+      agents[id].toks = w.sys;
+      if (!send(id)) {
+         return false;
+      }
+   }
+   while (!e.idle()) {
+      const auto evs = e.step();
+      const auto now = clk::now();
+      use.add(e.sched());
+      for (const auto &ev : evs) {
+         const size_t id = reqs.at(ev.req);
+         auto &a = agents[id];
+         a.toks.push_back(ev.tok);
+         if (!a.first) {
+            a.first = now;
+         }
+         if (!ev.done) {
+            continue;
+         }
+         reqs.erase(ev.req);
+         std::printf("%zu,%zu,%zu,%zu,%.3f,%.3f\n", id, a.turn, a.n_prompt,
+                     a.toks.size() - a.n_prompt, ms(a.sent, *a.first), ms(a.sent, now));
+         if (++a.turn < w.turns[id].size() && !send(id)) {
+            return false;
+         }
+      }
+   }
+   const double wall = ms(beg, clk::now());
+   const auto &after = e.sched().cache().stats();
+   const double n = static_cast<double>(std::max<uint64_t>(use.n_steps, 1));
+   std::printf("# wall_ms=%.3f\n# cap=%u\n# peak_used=%u\n# peak_committed=%u\n"
+               "# mean_unused=%.1f\n# mean_idle=%.1f\n# peak_idle=%u\n",
+               wall, e.sched().ledger().cap(), use.used, use.committed,
+               static_cast<double>(use.unused) / n, static_cast<double>(use.idle) / n,
+               use.max_idle);
+   std::printf("# hit=%llu\n# skip=%llu\n# dedup=%llu\n# evict=%llu\n",
+               static_cast<unsigned long long>(after.n_hit - before.n_hit),
+               static_cast<unsigned long long>(after.n_skip - before.n_skip),
+               static_cast<unsigned long long>(after.n_dedup - before.n_dedup),
+               static_cast<unsigned long long>(after.n_evict - before.n_evict));
+   return true;
+}
+
+}
+
+int main(int argc, char **argv) {
+   ns::engine_cfg cfg{0, 0, 0, 0, 0, true};
+   if (argc != 7 || !ns::parse_n(argv[3], cfg.n_ctx) || !ns::parse_n(argv[4], cfg.n_batch) ||
+       !ns::parse_n(argv[5], cfg.n_prefill) || !ns::parse_n(argv[6], cfg.n_hold, 0)) {
+      std::fprintf(stderr, "usage: %s <model.gguf> <workload> <n_ctx> <n_batch> <n_prefill> <n_hold>\n",
+                   argv[0]);
+      return 2;
+   }
+   const auto w = load(argv[2]);
+   if (!w) {
+      std::fprintf(stderr, "bad workload: %s\n", argv[2]);
+      return 2;
+   }
+   cfg.n_slots = static_cast<uint32_t>(w->turns.size());
+
+   const ns::backend be;
+   const auto model = ns::load_model(argv[1]);
+   if (!model) {
+      std::fprintf(stderr, "failed to load %s\n", argv[1]);
+      return 1;
+   }
+   ns::engine e{model.get(), cfg};
+   return warm_up(e) && run(e, *w) ? 0 : 1;
+}

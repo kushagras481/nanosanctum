@@ -31,6 +31,7 @@ public:
    void publish(seq_id seq, std::span<const token> toks);
 
    size_t n_nodes() const { return nodes_.size(); }
+   uint32_t n_idle() const { return evictable(std::nullopt); }
    const cache_stats &stats() const { return stats_; }
 
 private:

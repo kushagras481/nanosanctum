@@ -1,10 +1,9 @@
+#include "args.h"
 #include "llama_util.h"
 
 #include <algorithm>
-#include <charconv>
 #include <cstdint>
 #include <cstdio>
-#include <string_view>
 #include <vector>
 
 namespace {
@@ -41,18 +40,13 @@ bool prefill(llama_context *ctx, llama_batch_ext *b, const std::vector<llama_tok
    return true;
 }
 
-bool parse_n(std::string_view s, uint32_t &n) {
-   const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), n);
-   return ec == std::errc{} && end == s.data() + s.size() && n > 0;
-}
-
 }
 
 int main(int argc, char **argv) {
    uint32_t n_gen = 64;
    uint32_t n_ctx = 4096;
-   if (argc < 3 || argc > 5 || (argc > 3 && !parse_n(argv[3], n_gen)) ||
-       (argc > 4 && !parse_n(argv[4], n_ctx))) {
+   if (argc < 3 || argc > 5 || (argc > 3 && !ns::parse_n(argv[3], n_gen)) ||
+       (argc > 4 && !ns::parse_n(argv[4], n_ctx))) {
       std::fprintf(stderr, "usage: %s <model.gguf> <prompt> [n_gen] [n_ctx]\n", argv[0]);
       return 2;
    }

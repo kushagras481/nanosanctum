@@ -16,6 +16,7 @@ struct engine_cfg {
    uint32_t n_batch;
    uint32_t n_prefill;
    uint32_t n_hold;
+   bool ignore_eog = false;
 };
 
 struct event {
@@ -49,6 +50,7 @@ public:
 
 private:
    const llama_vocab *vocab_;
+   bool ignore_eog_;
    llama_context_ptr ctx_;
    llama_mem mem_;
    batch_ptr batch_;
