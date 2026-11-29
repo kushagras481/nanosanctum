@@ -26,7 +26,7 @@ add_library(ns_llama STATIC src/llama_util.cpp)
 target_include_directories(ns_llama PUBLIC src)
 target_link_libraries(ns_llama PUBLIC ns_opts llama)
 
-add_library(ns_engine STATIC src/engine.cpp)
+add_library(ns_engine STATIC src/engine.cpp src/agent.cpp)
 target_link_libraries(ns_engine PUBLIC ns_core ns_llama)
 
 add_executable(ns_smoke src/smoke.cpp)
@@ -41,7 +41,7 @@ endforeach()
 
 set(NS_MODEL "${CMAKE_CURRENT_SOURCE_DIR}/models/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
    CACHE FILEPATH "Model used by the model-backed tests")
-foreach(t kv_real engine)
+foreach(t kv_real engine agent)
    add_executable(test_${t} tests/test_${t}.cpp)
    target_link_libraries(test_${t} PRIVATE ns_engine)
    add_test(NAME ${t} COMMAND test_${t} ${NS_MODEL})

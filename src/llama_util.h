@@ -28,7 +28,8 @@ struct backend {
 llama_model_ptr load_model(const char *path);
 llama_context_ptr make_ctx(llama_model *model, uint32_t n_ctx, uint32_t n_batch, uint32_t n_seq);
 bool push(llama_batch_ext *b, llama_seq_id seq, llama_token tok, llama_pos pos, bool out);
-std::vector<llama_token> tokenize(const llama_vocab *vocab, std::string_view txt);
+std::vector<llama_token> tokenize(const llama_vocab *vocab, std::string_view txt, bool bos = true,
+                                  bool special = true);
 std::optional<std::string> piece(const llama_vocab *vocab, llama_token tok);
 
 }

@@ -50,14 +50,15 @@ bool push(llama_batch_ext *b, llama_seq_id seq, llama_token tok, llama_pos pos, 
    return !out || llama_batch_ext_set_output_logits(b, i, true);
 }
 
-std::vector<llama_token> tokenize(const llama_vocab *vocab, std::string_view txt) {
+std::vector<llama_token> tokenize(const llama_vocab *vocab, std::string_view txt, bool bos,
+                                  bool special) {
    const auto len = static_cast<int32_t>(txt.size());
-   const int32_t n = -llama_tokenize(vocab, txt.data(), len, nullptr, 0, true, true);
+   const int32_t n = -llama_tokenize(vocab, txt.data(), len, nullptr, 0, bos, special);
    if (n <= 0) {
       return {};
    }
    std::vector<llama_token> toks(n);
-   if (llama_tokenize(vocab, txt.data(), len, toks.data(), n, true, true) != n) {
+   if (llama_tokenize(vocab, txt.data(), len, toks.data(), n, bos, special) != n) {
       return {};
    }
    return toks;
