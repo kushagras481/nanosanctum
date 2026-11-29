@@ -1,34 +1,14 @@
+#include "check.h"
 #include "kv_ledger.h"
 
 #include <algorithm>
-#include <cstdio>
-#include <cstdlib>
 #include <iterator>
 #include <map>
 #include <optional>
 #include <random>
-#include <stdexcept>
 #include <vector>
 
-#define CHECK(x)                                                                                   \
-   do {                                                                                            \
-      if (!(x)) {                                                                                  \
-         std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #x);                              \
-         std::exit(1);                                                                             \
-      }                                                                                            \
-   } while (0)
-
 namespace {
-
-template <class F> bool throws(F f) {
-   try {
-      f();
-   }
-   catch (const std::logic_error &) {
-      return true;
-   }
-   return false;
-}
 
 void test_reservation() {
    ns::kv_ledger l{100};
