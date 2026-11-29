@@ -1,16 +1,29 @@
 #include "llama_util.h"
 
+#include "ggml-backend.h"
+
 namespace ns {
 
 namespace {
 
 constexpr int32_t ALL_LAYERS = 999;
 
+ggml_backend_dev_t find_gpu() {
+   const auto dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU);
+   return dev ? dev : ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU);
+}
+
 }
 
 llama_model_ptr load_model(const char *path) {
    auto mp = llama_model_default_params();
    mp.n_gpu_layers = ALL_LAYERS;
+   llama_model_tensor_buft_override embd_on_gpu[] = {{"^token_embd\\.weight$", nullptr},
+                                                     {nullptr, nullptr}};
+   if (const auto dev = find_gpu()) {
+      embd_on_gpu[0].buft = ggml_backend_dev_buffer_type(dev);
+      mp.tensor_buft_overrides = embd_on_gpu;
+   }
    return llama_model_ptr{llama_model_load_from_file(path, mp)};
 }
 
