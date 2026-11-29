@@ -50,6 +50,7 @@ llama_context_ptr make_ctx(llama_model *model, uint32_t n_ctx, uint32_t n_batch,
    cp.n_ctx = n_ctx;
    cp.n_batch = n_batch;
    cp.n_seq_max = n_seq;
+   cp.n_outputs_max = n_seq;
    cp.kv_unified = true;
    return llama_context_ptr{llama_init_from_model(model, cp)};
 }
