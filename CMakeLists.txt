@@ -14,7 +14,18 @@ endif()
 
 add_subdirectory(third_party/llama.cpp EXCLUDE_FROM_ALL)
 
+add_library(ns_opts INTERFACE)
+target_compile_features(ns_opts INTERFACE cxx_std_20)
+target_compile_options(ns_opts INTERFACE -Wall -Wextra -Wpedantic)
+
+add_library(ns_core STATIC src/kv_ledger.cpp)
+target_include_directories(ns_core PUBLIC src)
+target_link_libraries(ns_core PUBLIC ns_opts)
+
 add_executable(ns_smoke src/smoke.cpp)
-target_compile_features(ns_smoke PRIVATE cxx_std_20)
-target_compile_options(ns_smoke PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(ns_smoke PRIVATE llama)
+target_link_libraries(ns_smoke PRIVATE ns_opts llama)
+
+enable_testing()
+add_executable(test_kv_ledger tests/test_kv_ledger.cpp)
+target_link_libraries(test_kv_ledger PRIVATE ns_core)
+add_test(NAME kv_ledger COMMAND test_kv_ledger)
