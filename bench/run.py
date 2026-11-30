@@ -24,6 +24,12 @@ def read_kv(path):
       return {k.rstrip(":"): int(v) for k, v, *_ in map(str.split, f)}
 
 
+def can_start(min_free_mib):
+   if not MEMINFO.exists():
+      return min_free_mib == 0
+   return read_kv(MEMINFO)["MemFree"] >= min_free_mib * 1024
+
+
 class monitor:
    def __init__(self, floor_mib, procs):
       self.floor = floor_mib * 1024
@@ -181,6 +187,7 @@ def main():
    p.add_argument("--limit-mb", type=int, default=0)
    p.add_argument("--reserve-mb", type=int, default=0)
    p.add_argument("--floor-mib", type=int, default=250)
+   p.add_argument("--min-free-mib", type=int, default=0)
    p.add_argument("--settle", type=float, default=5)
    p.add_argument("--timeout", type=float, default=1800)
    a = p.parse_args()
@@ -203,6 +210,10 @@ def main():
          for name in names[k:] + names[:k]:
             if name in skip:
                continue
+            if not can_start(a.min_free_mib):
+               print(f"stopped before {name} rep {rep}: MemFree unknown or below "
+                     f"{a.min_free_mib} MiB", file=sys.stderr)
+               return 1
             rec = {"workload": wl, **measure(name, jobs[name], rep, a)}
             log.write(json.dumps(rec) + "\n")
             log.flush()
