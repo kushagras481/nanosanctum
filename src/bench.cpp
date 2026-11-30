@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <fstream>
 #include <map>
 #include <optional>
@@ -212,7 +213,7 @@ bool run(ns::engine &e, const workload &w) {
 
 }
 
-int main(int argc, char **argv) {
+int main(int argc, char **argv) try {
    ns::engine_cfg cfg{0, 0, 0, 0, 0, true};
    uint32_t limit = 0;
    uint32_t reserve = 0;
@@ -252,4 +253,8 @@ int main(int argc, char **argv) {
    const bool ok = run(e, *w);
    print_mem("end");
    return ok ? 0 : 1;
+}
+catch (const std::exception &e) {
+   std::fprintf(stderr, "error: %s\n", e.what());
+   return 1;
 }
