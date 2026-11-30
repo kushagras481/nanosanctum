@@ -10,6 +10,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import serve
+
 HERE = Path(__file__).resolve().parent
 MEMINFO = Path("/proc/meminfo")
 VMSTAT = Path("/proc/vmstat")
@@ -123,33 +125,45 @@ def ready(port, srv):
    return False
 
 
-def n_agents(path):
-   with open(path) as f:
-      return len({line.split()[1] for line in f if line.startswith("agent ")})
+def max_cells(w):
+   big = 0
+   for turns in w.turns:
+      n = len(w.sys)
+      for _, n_gen, msg in turns:
+         n += len(msg) + n_gen
+         big = max(big, n - 1)
+   return big
 
 
-def ns_job(a, wl, n_hold):
+def ns_job(a, wl, n_hold, extra=()):
    fit = [a.limit_mb, a.reserve_mb] if a.limit_mb else []
    return {
-      "cmd": [a.ns_bench, a.model, wl, a.n_ctx, a.n_batch, a.n_prefill, n_hold, *fit],
+      "cmd": [a.ns_bench, a.model, wl, a.n_ctx, a.n_batch, a.n_prefill, n_hold, *fit, *extra],
       "client": None,
    }
 
 
-def srv_job(a, wl, extra, client=()):
+def srv_job(a, wl, n_slots, extra, client=()):
    cmd = [a.server, "-m", a.model, "--host", "127.0.0.1", "--offline", "-fit", "off",
-          "-ngl", 99, "-c", a.n_ctx, "-b", a.n_batch, "-np", n_agents(wl), "-kvu",
+          "-ngl", 99, "-c", a.n_ctx, "-b", a.n_batch, "-np", n_slots, "-kvu",
           "-t", 4, *shlex.split(a.srv_args), *extra]
-   return {"cmd": cmd, "client": [sys.executable, HERE / "serve.py", wl, *client]}
+   retry = [] if a.retries is None else ["--retries", a.retries]
+   return {"cmd": cmd, "client": [sys.executable, HERE / "serve.py", wl, *client, *retry]}
 
 
 def all_jobs(a, wl):
+   w = serve.load(wl)
+   n = len(w.turns)
+   n_fit = max(1, min(n, a.n_ctx // max_cells(w)))
    return {
       "ns_off": ns_job(a, wl, 0),
       "ns_on": ns_job(a, wl, a.n_hold),
-      "srv_off": srv_job(a, wl, ["-cram", 0], ["--no-reuse"]),
-      "srv_slot": srv_job(a, wl, ["-cram", 0]),
-      "srv_ram": srv_job(a, wl, []),
+      "ns_nojoin": ns_job(a, wl, a.n_hold, ["--no-join"]),
+      "srv_off": srv_job(a, wl, n, ["-cram", 0], ["--no-reuse"]),
+      "srv_slot": srv_job(a, wl, n, ["-cram", 0]),
+      "srv_ram": srv_job(a, wl, n, []),
+      "srv_slot_fit": srv_job(a, wl, n_fit, ["-cram", 0]),
+      "srv_ram_fit": srv_job(a, wl, n_fit, []),
    }
 
 
@@ -166,6 +180,7 @@ def run_job(job, stem, procs, limit):
 
 def measure(name, job, rep, a):
    procs = []
+   srv_rc = None
    with monitor(a.floor_mib, procs) as mon:
       beg = time.monotonic()
       try:
@@ -173,11 +188,13 @@ def measure(name, job, rep, a):
       except subprocess.TimeoutExpired:
          rc = "timeout"
       finally:
+         if job["client"] and procs:
+            srv_rc = procs[0].poll()
          stop(procs)
       secs = time.monotonic() - beg
    cmd = [str(c) for c in job["cmd"]]
-   return {"case": name, "rep": rep, "rc": rc, "low_mem": mon.low, "secs": round(secs, 1),
-           "cmd": cmd, **mon.stats()}
+   return {"case": name, "rep": rep, "rc": rc, "srv_rc": srv_rc, "low_mem": mon.low,
+           "secs": round(secs, 1), "cmd": cmd, **mon.stats()}
 
 
 def main():
@@ -194,6 +211,7 @@ def main():
    p.add_argument("--n-batch", type=int, default=512)
    p.add_argument("--n-prefill", type=int, default=128)
    p.add_argument("--n-hold", type=int, default=128)
+   p.add_argument("--retries", type=int)
    p.add_argument("--limit-mb", type=int, default=0)
    p.add_argument("--reserve-mb", type=int, default=0)
    p.add_argument("--floor-mib", type=int, default=250)
