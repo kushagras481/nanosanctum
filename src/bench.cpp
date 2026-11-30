@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <exception>
 #include <fstream>
 #include <map>
@@ -40,6 +41,8 @@ struct agent {
    size_t turn = 0;
    size_t n_prompt = 0;
    clk::time_point sent;
+   clk::time_point queued;
+   double held_ms = 0;
    std::optional<clk::time_point> first;
 };
 
@@ -50,6 +53,8 @@ struct usage {
    uint64_t idle = 0;
    uint32_t max_idle = 0;
    uint64_t n_steps = 0;
+   uint64_t n_held_steps = 0;
+   size_t max_held = 0;
 
    void add(const ns::scheduler &s) {
       const auto &kv = s.ledger();
@@ -59,6 +64,8 @@ struct usage {
       unused += kv.committed() - kv.used();
       idle += n_idle;
       max_idle = std::max(max_idle, n_idle);
+      max_held = std::max(max_held, s.n_waiting());
+      n_held_steps += s.n_waiting() > 0;
       n_steps++;
    }
 };
@@ -131,6 +138,9 @@ bool warm_up(ns::engine &e) {
 bool run(ns::engine &e, const workload &w) {
    std::vector<agent> agents(w.turns.size());
    std::unordered_map<ns::req_id, size_t> reqs;
+   std::deque<size_t> queue;
+   size_t n_tried = 0;
+   uint64_t n_held = 0;
    std::multimap<clk::time_point, size_t> sent;
    const auto send = [&](size_t id) {
       auto &a = agents[id];
@@ -144,19 +154,35 @@ bool run(ns::engine &e, const workload &w) {
    const auto deliver = [&] {
       const size_t id = sent.begin()->second;
       sent.erase(sent.begin());
-      const auto &a = agents[id];
+      auto &a = agents[id];
       const auto req = e.submit(a.toks, w.turns[id][a.turn].n_gen);
       if (!req) {
          std::fprintf(stderr, "agent %zu turn %zu does not fit\n", id, a.turn);
          return false;
       }
       reqs.emplace(*req, id);
+      a.queued = clk::now();
+      a.held_ms = 0;
+      queue.push_back(id);
       return true;
+   };
+   const auto track = [&](clk::time_point step) {
+      const size_t n_wait = e.sched().n_waiting();
+      while (queue.size() > n_wait) {
+         if (n_tried > 0) {
+            auto &a = agents[queue.front()];
+            a.held_ms = ms(a.queued, step);
+            n_tried--;
+         }
+         queue.pop_front();
+      }
+      n_held += n_wait - n_tried;
+      n_tried = n_wait;
    };
 
    const auto before = e.sched().cache().stats();
    usage use;
-   std::printf("agent,turn,n_prompt,n_gen,ttft_ms,total_ms\n");
+   std::printf("agent,turn,n_prompt,n_gen,ttft_ms,total_ms,held_ms\n");
    const auto beg = clk::now();
    for (size_t id = 0; id < agents.size(); id++) {
       agents[id].toks = w.sys;
@@ -169,9 +195,11 @@ bool run(ns::engine &e, const workload &w) {
             return false;
          }
       }
+      const auto step = clk::now();
       const auto evs = e.step();
       const auto now = clk::now();
       use.add(e.sched());
+      track(step);
       while (!sent.empty() && sent.begin()->first <= now) {
          if (!deliver()) {
             return false;
@@ -188,8 +216,9 @@ bool run(ns::engine &e, const workload &w) {
             continue;
          }
          reqs.erase(ev.req);
-         std::printf("%zu,%zu,%zu,%zu,%.3f,%.3f\n", id, a.turn, a.n_prompt,
-                     a.toks.size() - a.n_prompt, ms(a.sent, *a.first), ms(a.sent, now));
+         std::printf("%zu,%zu,%zu,%zu,%.3f,%.3f,%.3f\n", id, a.turn, a.n_prompt,
+                     a.toks.size() - a.n_prompt, ms(a.sent, *a.first), ms(a.sent, now),
+                     a.held_ms);
          if (++a.turn < w.turns[id].size()) {
             send(id);
          }
@@ -203,6 +232,10 @@ bool run(ns::engine &e, const workload &w) {
                wall, e.sched().ledger().cap(), use.used, use.committed,
                static_cast<double>(use.unused) / n, static_cast<double>(use.idle) / n,
                use.max_idle);
+   std::printf("# held=%llu\n# peak_held=%zu\n# held_steps=%llu\n# steps=%llu\n",
+               static_cast<unsigned long long>(n_held), use.max_held,
+               static_cast<unsigned long long>(use.n_held_steps),
+               static_cast<unsigned long long>(use.n_steps));
    std::printf("# hit=%llu\n# skip=%llu\n# dedup=%llu\n# evict=%llu\n",
                static_cast<unsigned long long>(after.n_hit - before.n_hit),
                static_cast<unsigned long long>(after.n_skip - before.n_skip),
