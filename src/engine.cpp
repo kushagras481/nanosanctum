@@ -60,7 +60,7 @@ engine::engine(llama_model *model, const engine_cfg &cfg)
       ctx_{open_ctx(model, cfg)}, mem_{ctx_.get()}, batch_{llama_batch_ext_init(ctx_.get())},
       smpl_{llama_sampler_init_greedy()},
       sched_{{llama_n_ctx(ctx_.get()), cfg.n_slots, llama_n_batch(ctx_.get()), cfg.n_prefill,
-              cfg.n_hold},
+              cfg.n_hold, cfg.join},
              mem_} {
    if (!batch_ || !smpl_) {
       throw std::runtime_error("failed to create batch or sampler");

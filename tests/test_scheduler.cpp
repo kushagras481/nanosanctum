@@ -125,10 +125,10 @@ void test_next_turn_reuses_reply() {
    CHECK(s.cache().stats().n_hit == 14);
 }
 
-void test_concurrent_start_shares_prefix() {
+void test_concurrent_start_shares_prefix(bool join) {
    for (const uint32_t n_hold : {0u, 16u}) {
       fake_mem m{200};
-      ns::scheduler s({200, 4, 8, 8, n_hold}, m);
+      ns::scheduler s({200, 4, 8, 8, n_hold, join}, m);
       for (ns::token id = 0; id < 4; id++) {
          toks t(20);
          std::iota(t.begin(), t.end(), 100);
@@ -139,9 +139,13 @@ void test_concurrent_start_shares_prefix() {
       if (n_hold == 0) {
          CHECK(n == 92 && m.used() == 0);
       }
-      else {
+      else if (join) {
          CHECK(n == 35 && m.used() == 32);
          CHECK(s.cache().stats().n_skip == 57 && s.cache().stats().n_dedup == 3);
+      }
+      else {
+         CHECK(n == 92 && m.used() == 32);
+         CHECK(s.cache().stats().n_skip == 0 && s.cache().stats().n_dedup == 60);
       }
    }
 }
@@ -182,11 +186,11 @@ toks pick_prompt(std::mt19937 &rng, const std::vector<toks> &past) {
    return p;
 }
 
-void fuzz(uint32_t seed, uint32_t n_hold, coverage &cov) {
+void fuzz(uint32_t seed, uint32_t n_hold, bool join, coverage &cov) {
    std::mt19937 rng{seed};
    const uint32_t n_batch = 4 + rng() % 13;
    const uint32_t n_prefill = 1 + rng() % 8;
-   const ns::sched_cfg cfg{96, 4, n_batch, n_prefill, n_hold};
+   const ns::sched_cfg cfg{96, 4, n_batch, n_prefill, n_hold, join};
    fake_mem m{cfg.n_cells};
    ns::scheduler s{cfg, m};
    std::map<ns::req_id, track> reqs;
@@ -239,13 +243,15 @@ void fuzz(uint32_t seed, uint32_t n_hold, coverage &cov) {
             CHECK(t.n_out == 0);
             n_pre++;
          }
-         if (!t.started) {
+         const bool fresh = !t.started;
+         if (fresh) {
             CHECK(id == n_started);
             n_started++;
             t.started = true;
          }
          if (static_cast<size_t>(it.pos) > t.n_seen) {
             CHECK(n_hold > 0 && t.n_out == 0 && static_cast<size_t>(it.pos) < t.n_prompt);
+            CHECK(join || fresh);
             t.n_seen = it.pos;
          }
          CHECK(static_cast<size_t>(it.pos) == t.n_seen && it.tok == t.want[t.n_seen]);
@@ -302,24 +308,26 @@ int main() {
    test_fifo_admission();
    test_failed_decode_and_misuse();
    test_next_turn_reuses_reply();
-   test_concurrent_start_shares_prefix();
-
-   for (const uint32_t n_hold : {0u, 1u, 3u, 8u, 64u}) {
-      coverage cov;
-      for (uint32_t seed = 0; seed < 200; seed++) {
-         fuzz(seed, n_hold, cov);
+   for (const bool join : {true, false}) {
+      test_concurrent_start_shares_prefix(join);
+      for (const uint32_t n_hold : {0u, 1u, 3u, 8u, 64u}) {
+         coverage cov;
+         for (uint32_t seed = 0; seed < 200; seed++) {
+            fuzz(seed, n_hold, join, cov);
+         }
+         const auto &c = cov.cache;
+         std::printf("join=%d hold=%u mem_wait=%u early=%u capped=%u full=%u "
+                     "hit=%llu skip=%llu dedup=%llu evict=%llu\n",
+                     join, n_hold, cov.n_mem_wait, cov.n_early, cov.n_capped, cov.n_full,
+                     static_cast<unsigned long long>(c.n_hit),
+                     static_cast<unsigned long long>(c.n_skip),
+                     static_cast<unsigned long long>(c.n_dedup),
+                     static_cast<unsigned long long>(c.n_evict));
+         CHECK(cov.n_mem_wait > 0 && cov.n_early > 0 && cov.n_capped > 0 && cov.n_full > 0);
+         CHECK((c.n_hit > 0) == (n_hold > 0) && (c.n_evict > 0) == (n_hold > 0));
+         CHECK(join || c.n_skip == 0);
+         CHECK(n_hold < 3 || ((c.n_skip > 0) == join && c.n_dedup > 0));
       }
-      const auto &c = cov.cache;
-      std::printf("hold=%u mem_wait=%u early=%u capped=%u full=%u "
-                  "hit=%llu skip=%llu dedup=%llu evict=%llu\n",
-                  n_hold, cov.n_mem_wait, cov.n_early, cov.n_capped, cov.n_full,
-                  static_cast<unsigned long long>(c.n_hit),
-                  static_cast<unsigned long long>(c.n_skip),
-                  static_cast<unsigned long long>(c.n_dedup),
-                  static_cast<unsigned long long>(c.n_evict));
-      CHECK(cov.n_mem_wait > 0 && cov.n_early > 0 && cov.n_capped > 0 && cov.n_full > 0);
-      CHECK((c.n_hit > 0) == (n_hold > 0) && (c.n_evict > 0) == (n_hold > 0));
-      CHECK(n_hold < 3 || (c.n_skip > 0 && c.n_dedup > 0));
    }
    return 0;
 }

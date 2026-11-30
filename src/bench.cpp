@@ -13,6 +13,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -250,13 +251,17 @@ int main(int argc, char **argv) try {
    ns::engine_cfg cfg{0, 0, 0, 0, 0, true};
    uint32_t limit = 0;
    uint32_t reserve = 0;
+   if (argc > 1 && std::string_view{argv[argc - 1]} == "--no-join") {
+      cfg.join = false;
+      argc--;
+   }
    if ((argc != 7 && argc != 9) || !ns::parse_n(argv[3], cfg.n_ctx) ||
        !ns::parse_n(argv[4], cfg.n_batch) || !ns::parse_n(argv[5], cfg.n_prefill) ||
        !ns::parse_n(argv[6], cfg.n_hold, 0) ||
        (argc == 9 && (!ns::parse_n(argv[7], limit) || !ns::parse_n(argv[8], reserve, 0)))) {
       std::fprintf(stderr,
                    "usage: %s <model.gguf> <workload> <n_ctx> <n_batch> <n_prefill> <n_hold> "
-                   "[<limit_mb> <reserve_mb>]\n",
+                   "[<limit_mb> <reserve_mb>] [--no-join]\n",
                    argv[0]);
       return 2;
    }

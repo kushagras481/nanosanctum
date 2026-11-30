@@ -21,6 +21,7 @@ struct sched_cfg {
    uint32_t n_batch;
    uint32_t n_prefill;
    uint32_t n_hold;
+   bool join = true;
 };
 
 struct item {

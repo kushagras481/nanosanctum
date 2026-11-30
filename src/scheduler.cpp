@@ -78,7 +78,9 @@ item scheduler::item_at(seq_id seq, size_t pos) const {
 }
 
 std::vector<item> scheduler::plan() {
-   join();
+   if (cfg_.join) {
+      join();
+   }
    admit();
 
    std::vector<item> items;
