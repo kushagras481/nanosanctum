@@ -24,10 +24,18 @@ def read_kv(path):
       return {k.rstrip(":"): int(v) for k, v, *_ in map(str.split, f)}
 
 
-def can_start(min_free_mib):
+def n_drops(vm):
+   return vm["drop_pagecache"] + vm["drop_slab"]
+
+
+def why_stop(min_free_mib, want_drops):
    if not MEMINFO.exists():
-      return min_free_mib == 0
-   return read_kv(MEMINFO)["MemFree"] >= min_free_mib * 1024
+      return "no /proc/meminfo" if min_free_mib > 0 or want_drops >= 0 else ""
+   if read_kv(MEMINFO)["MemFree"] < min_free_mib * 1024:
+      return f"MemFree below {min_free_mib} MiB"
+   if want_drops >= 0 and n_drops(read_kv(VMSTAT)) != want_drops:
+      return f"cache-clear count is not {want_drops}"
+   return ""
 
 
 class monitor:
@@ -76,6 +84,8 @@ class monitor:
          "swap_grow": (self.beg["SwapFree"] - self.mins["SwapFree"]) * 1024,
          "swap_in": vm["pswpin"] - self.vm["pswpin"],
          "swap_out": vm["pswpout"] - self.vm["pswpout"],
+         "base_drops": n_drops(self.vm),
+         "end_drops": n_drops(vm),
       }
 
 
@@ -188,6 +198,7 @@ def main():
    p.add_argument("--reserve-mb", type=int, default=0)
    p.add_argument("--floor-mib", type=int, default=250)
    p.add_argument("--min-free-mib", type=int, default=0)
+   p.add_argument("--want-drops", type=int, default=-1)
    p.add_argument("--settle", type=float, default=5)
    p.add_argument("--timeout", type=float, default=1800)
    a = p.parse_args()
@@ -210,14 +221,18 @@ def main():
          for name in names[k:] + names[:k]:
             if name in skip:
                continue
-            if not can_start(a.min_free_mib):
-               print(f"stopped before {name} rep {rep}: MemFree unknown or below "
-                     f"{a.min_free_mib} MiB", file=sys.stderr)
+            why = why_stop(a.min_free_mib, a.want_drops)
+            if why:
+               print(f"stopped before {name} rep {rep}: {why}", file=sys.stderr)
                return 1
             rec = {"workload": wl, **measure(name, jobs[name], rep, a)}
             log.write(json.dumps(rec) + "\n")
             log.flush()
             print({k: v for k, v in rec.items() if k != "cmd"}, flush=True)
+            if a.want_drops >= 0 and rec["end_drops"] != a.want_drops:
+               print(f"stopped after {name} rep {rep}: cache-clear count is not "
+                     f"{a.want_drops}", file=sys.stderr)
+               return 1
             n_bad += rec["rc"] != 0
             if rec["low_mem"]:
                skip.add(name)
