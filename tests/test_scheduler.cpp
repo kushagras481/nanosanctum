@@ -150,6 +150,39 @@ void test_concurrent_start_shares_prefix(bool join) {
    }
 }
 
+void test_cancel() {
+   fake_mem m{20};
+   ns::scheduler s({20, 2, 8, 8, 4}, m);
+   toks t(15);
+   std::iota(t.begin(), t.end(), 100);
+   const auto a = s.submit(t, 6);
+   const auto b = s.submit(toks(12, 1), 1);
+   const auto c = s.submit(toks(9, 2), 2);
+   CHECK(a && b && c);
+   CHECK(!s.cancel(*c + 1));
+   decode(s, m, s.plan());
+   CHECK(s.n_active() == 1 && s.n_waiting() == 2 && s.ledger().avail() == 0);
+
+   CHECK(s.cancel(*b) && s.n_waiting() == 1);
+   CHECK(!s.cancel(*b));
+   CHECK(s.cancel(*a) && s.n_active() == 0);
+   CHECK(s.ledger().committed() == 8 && m.used() == 8 && m.read(0).empty());
+   CHECK(!s.cancel(*a));
+
+   CHECK(finish_all(s, m) == 10);
+   CHECK(!s.cancel(*c) && s.idle());
+
+   const auto d = s.submit(t, 4);
+   CHECK(d);
+   CHECK(s.plan().size() == 7 && s.cache().stats().n_hit == 8);
+   decode(s, m, s.plan());
+   CHECK(!s.accept(0, 7, false));
+   CHECK(s.cancel(*d) && s.idle() && m.read(0).empty());
+   CHECK(s.ledger().used() == s.ledger().committed() && m.used() == s.ledger().used());
+   CHECK(s.submit(toks(20, 3), 1));
+   CHECK(finish_all(s, m) == 20);
+}
+
 struct track {
    toks want;
    size_t n_prompt;
@@ -159,6 +192,7 @@ struct track {
    uint32_t n_out = 0;
    size_t n_seen = 0;
    bool done = false;
+   bool cut = false;
 };
 
 struct coverage {
@@ -166,6 +200,9 @@ struct coverage {
    uint32_t n_early = 0;
    uint32_t n_capped = 0;
    uint32_t n_full = 0;
+   uint32_t n_cut_wait = 0;
+   uint32_t n_cut_prompt = 0;
+   uint32_t n_cut_reply = 0;
    ns::cache_stats cache;
 };
 
@@ -186,7 +223,33 @@ toks pick_prompt(std::mt19937 &rng, const std::vector<toks> &past) {
    return p;
 }
 
-void fuzz(uint32_t seed, uint32_t n_hold, bool join, coverage &cov) {
+void cut_one(ns::scheduler &s, fake_mem &m, std::mt19937 &rng,
+             std::map<ns::req_id, track> &reqs, std::vector<toks> &past, coverage &cov) {
+   std::vector<ns::req_id> live;
+   for (const auto &[id, t] : reqs) {
+      CHECK(!t.done || !s.cancel(id));
+      if (!t.done) {
+         live.push_back(id);
+      }
+   }
+   if (live.empty()) {
+      return;
+   }
+   const auto id = live[rng() % live.size()];
+   auto &t = reqs.at(id);
+   const size_t n_live = s.n_waiting() + s.n_active();
+   CHECK(s.cancel(id) && !s.cancel(id));
+   CHECK(s.n_waiting() + s.n_active() + 1 == n_live);
+   CHECK(m.used() == s.ledger().used());
+   t.done = true;
+   t.cut = true;
+   cov.n_cut_wait += !t.started;
+   cov.n_cut_prompt += t.started && t.n_out == 0;
+   cov.n_cut_reply += t.n_out > 0;
+   past.push_back(t.want);
+}
+
+void fuzz(uint32_t seed, uint32_t n_hold, bool join, bool cut, coverage &cov) {
    std::mt19937 rng{seed};
    const uint32_t n_batch = 4 + rng() % 13;
    const uint32_t n_prefill = 1 + rng() % 8;
@@ -210,6 +273,9 @@ void fuzz(uint32_t seed, uint32_t n_hold, bool join, coverage &cov) {
          CHECK(id);
          reqs.emplace(*id, track{p, p.size(), false, n_gen, stop});
          n_left--;
+      }
+      if (cut && rng() % 8 == 0) {
+         cut_one(s, m, rng, reqs, past, cov);
       }
 
       if (rng() % 4 == 0) {
@@ -245,6 +311,9 @@ void fuzz(uint32_t seed, uint32_t n_hold, bool join, coverage &cov) {
          }
          const bool fresh = !t.started;
          if (fresh) {
+            while (reqs.at(n_started).cut && !reqs.at(n_started).started) {
+               n_started++;
+            }
             CHECK(id == n_started);
             n_started++;
             t.started = true;
@@ -308,13 +377,20 @@ int main() {
    test_fifo_admission();
    test_failed_decode_and_misuse();
    test_next_turn_reuses_reply();
+   test_cancel();
    for (const bool join : {true, false}) {
       test_concurrent_start_shares_prefix(join);
       for (const uint32_t n_hold : {0u, 1u, 3u, 8u, 64u}) {
+         coverage cuts;
          coverage cov;
          for (uint32_t seed = 0; seed < 200; seed++) {
-            fuzz(seed, n_hold, join, cov);
+            fuzz(seed, n_hold, join, false, cov);
+            fuzz(seed, n_hold, join, true, cuts);
          }
+         CHECK(cov.n_cut_wait + cov.n_cut_prompt + cov.n_cut_reply == 0);
+         CHECK(cuts.n_cut_wait > 0 && cuts.n_cut_prompt > 0 && cuts.n_cut_reply > 0);
+         std::printf("cut: wait=%u prompt=%u reply=%u\n", cuts.n_cut_wait,
+                     cuts.n_cut_prompt, cuts.n_cut_reply);
          const auto &c = cov.cache;
          std::printf("join=%d hold=%u mem_wait=%u early=%u capped=%u full=%u "
                      "hit=%llu skip=%llu dedup=%llu evict=%llu\n",

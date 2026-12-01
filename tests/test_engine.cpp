@@ -171,6 +171,46 @@ void run_pressure(llama_model *model) {
    fill(e);
 }
 
+void run_cancel(llama_model *model) {
+   const llama_vocab *vocab = llama_model_get_vocab(model);
+   ns::engine e{model, {512, 2, 64, 16, 8}};
+   std::string pad;
+   for (uint32_t i = 0; i < 30; i++) {
+      pad += "The grass is green. ";
+   }
+   const auto cut = ns::tokenize(vocab, pad);
+   const auto gone = e.submit(cut, 100);
+   const auto kept = e.submit(ns::tokenize(vocab, "The capital of France is"), N_GEN);
+   const auto queued = e.submit(ns::tokenize(vocab, "The capital of Japan is"), N_GEN);
+   CHECK(gone && kept && queued);
+   std::string txt;
+   const auto step = [&] {
+      for (const auto &ev : e.step()) {
+         CHECK(ev.req == *kept);
+         const auto p = ns::piece(vocab, ev.tok);
+         CHECK(p);
+         txt += *p;
+      }
+   };
+   step();
+   CHECK(e.sched().n_active() == 2 && e.sched().n_waiting() == 1);
+   CHECK(e.cancel(*gone) && !e.cancel(*gone) && e.cancel(*queued));
+   while (!e.idle()) {
+      step();
+   }
+   std::printf("cancel:%s\n", txt.c_str());
+   CHECK(txt.find("Paris") != std::string::npos && !e.cancel(*kept));
+   CHECK(e.sched().ledger().used() == e.sched().ledger().committed());
+
+   const auto n_hit = e.sched().cache().stats().n_hit;
+   CHECK(e.submit(cut, 1));
+   while (!e.idle()) {
+      e.step();
+   }
+   CHECK(e.sched().cache().stats().n_hit - n_hit >= 32);
+   fill(e);
+}
+
 void run_quiz(llama_model *model) {
    const llama_vocab *vocab = llama_model_get_vocab(model);
    ns::engine e{model, CFG};
@@ -244,5 +284,6 @@ int main(int argc, char **argv) {
    run_turns(model.get(), 0);
    run_turns(model.get(), 32);
    run_pressure(model.get());
+   run_cancel(model.get());
    return 0;
 }

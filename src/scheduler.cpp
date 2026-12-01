@@ -142,11 +142,30 @@ bool scheduler::accept(seq_id seq, token tok, bool eog) {
    if (!eog && s.toks.size() - s.n_prompt < s.n_gen) {
       return false;
    }
+   finish(seq);
+   return true;
+}
+
+bool scheduler::cancel(req_id req) {
+   if (const auto it = std::ranges::find(wait_, req, &request::id); it != wait_.end()) {
+      wait_.erase(it);
+      return true;
+   }
+   const auto it = std::ranges::find_if(
+      slots_, [&](const auto &s) { return s.has_value() && s->req == req; });
+   if (it == slots_.end()) {
+      return false;
+   }
+   finish(static_cast<seq_id>(it - slots_.begin()));
+   return true;
+}
+
+void scheduler::finish(seq_id seq) {
+   const auto &s = slot_at(seq);
    cache_.publish(seq, s.first(s.n_past));
    kv_.release(seq);
    mem_.clear(seq);
    slots_[seq].reset();
-   return true;
 }
 
 }

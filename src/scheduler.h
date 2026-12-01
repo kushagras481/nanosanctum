@@ -41,6 +41,7 @@ public:
    std::vector<item> plan();
    void commit(const std::vector<item> &items);
    [[nodiscard]] bool accept(seq_id seq, token tok, bool eog);
+   bool cancel(req_id req);
 
    req_id req_at(seq_id seq) const;
    size_t n_waiting() const { return wait_.size(); }
@@ -72,6 +73,7 @@ private:
    item item_at(seq_id seq, size_t pos) const;
    void join();
    void admit();
+   void finish(seq_id seq);
 
    sched_cfg cfg_;
    kv_mem &mem_;

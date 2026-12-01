@@ -47,6 +47,7 @@ public:
 
    [[nodiscard]] std::optional<req_id> submit(std::vector<token> toks, uint32_t n_gen);
    std::vector<event> step();
+   bool cancel(req_id req) { return sched_.cancel(req); }
 
    bool idle() const { return sched_.idle(); }
    const scheduler &sched() const { return sched_; }
