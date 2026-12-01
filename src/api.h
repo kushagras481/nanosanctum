@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gen.h"
+#include "codec.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -14,12 +14,6 @@
 namespace ns {
 
 enum class api_kind { text, chat };
-
-struct chat_msg {
-   std::string role;
-   std::string txt;
-   bool operator==(const chat_msg &) const = default;
-};
 
 struct api_req {
    std::variant<std::string, std::vector<token>, std::vector<chat_msg>> in;

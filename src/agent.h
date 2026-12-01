@@ -1,5 +1,6 @@
 #pragma once
 
+#include "chat.h"
 #include "engine.h"
 
 #include <cstddef>
@@ -17,27 +18,6 @@ struct reply {
    agent_id agent;
    std::string txt;
    bool done;
-};
-
-class chat_fmt {
-public:
-   explicit chat_fmt(const llama_vocab *vocab);
-
-   std::vector<token> start(std::string_view sys) const;
-   void add_turn(std::vector<token> &toks, std::string_view msg) const;
-   void end_turn(std::vector<token> &toks, bool eog) const;
-
-private:
-   token special(std::string_view txt) const;
-   void add_raw(std::vector<token> &toks, std::string_view txt) const;
-   void add_head(std::vector<token> &toks, std::string_view role) const;
-   void add_msg(std::vector<token> &toks, std::string_view role, std::string_view msg) const;
-
-   const llama_vocab *vocab_;
-   token bos_;
-   token head_;
-   token head_end_;
-   token eot_;
 };
 
 class agent_pool {

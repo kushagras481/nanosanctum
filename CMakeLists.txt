@@ -36,7 +36,7 @@ add_library(ns_llama STATIC src/llama_util.cpp)
 target_include_directories(ns_llama PUBLIC src)
 target_link_libraries(ns_llama PUBLIC ns_opts llama)
 
-add_library(ns_engine STATIC src/engine.cpp src/agent.cpp)
+add_library(ns_engine STATIC src/engine.cpp src/chat.cpp src/agent.cpp)
 target_link_libraries(ns_engine PUBLIC ns_core ns_llama)
 
 add_executable(ns_smoke src/smoke.cpp)
