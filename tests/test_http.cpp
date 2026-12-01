@@ -459,6 +459,22 @@ void test_stop() {
    f.srv.stop(LONG);
 }
 
+void test_drain() {
+   fixture f;
+   raw a{f.srv.port()};
+   a.post(TEXT, req(SAFE, 200000, true));
+   until([&] { return f.gen.n_submit() == 1 && f.gen.idle(); });
+   std::thread thr{[&] { f.srv.stop(LONG); }};
+   until([&] { return f.run.state() == job_st::stopped; });
+   std::this_thread::sleep_for(POLLS);
+   CHECK(f.run.n_jobs() == 1);
+   check_err(get(f, "/health"), 503, "server_stopped", nullptr);
+   const auto &out = a.read_all();
+   CHECK(has(out, "[DONE]") && out.ends_with("\r\n0\r\n\r\n"));
+   thr.join();
+   CHECK(f.run.n_jobs() == 0);
+}
+
 void test_grace() {
    fixture f;
    std::optional<raw> a{std::in_place, f.srv.port()};
@@ -490,6 +506,7 @@ int main() {
    test_port();
    test_failure();
    test_stop();
+   test_drain();
    test_grace();
    return 0;
 }
