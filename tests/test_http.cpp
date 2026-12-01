@@ -375,13 +375,33 @@ void test_stream() {
 void test_first_token() {
    fixture f{true};
    raw a{f};
-   a.post(TEXT, req(0, 2, true));
+   auto body = req(0, 2, true);
+   body["stream_options"] = {{"include_usage", true}};
+   a.post(TEXT, body);
    f.gen.wait_in_step();
    f.gen.free_steps(1);
    CHECK(!has(a.read_until("\"token_ids\":[0]"), "\"token_ids\":[1]"));
    f.gen.wait_in_step();
    f.gen.free_steps(1);
-   CHECK(has(a.read_all(), "[DONE]"));
+   const auto &out = a.read_all();
+   CHECK(has(out, "\"completion_tokens\":2"));
+   CHECK(has(out, "[DONE]"));
+   CHECK(has(out, "Connection: close"));
+}
+
+void test_whole_steps() {
+   fixture f{true};
+   raw a{f};
+   a.post(TEXT, req(0, 2));
+   f.gen.wait_in_step();
+   f.gen.free_steps(1);
+   f.gen.wait_in_step();
+   std::this_thread::sleep_for(POLLS);
+   f.gen.free_steps(1);
+   const auto &out = a.read_all();
+   CHECK(has(out, "\"token_ids\":[0,1]"));
+   CHECK(has(out, "\"completion_tokens\":2"));
+   CHECK(has(out, "Connection: close"));
 }
 
 void test_busy() {
@@ -408,7 +428,9 @@ void test_reuse() {
       const bool stream = i % 4 != 0;
       raw c{f};
       c.post(TEXT, req(0, 1 + i % 3, stream));
-      CHECK(c.read_until(stream ? "[DONE]" : "total_tokens").starts_with("HTTP/1.1 200"));
+      const auto &out = c.read_until(stream ? "[DONE]" : "total_tokens");
+      CHECK(f.run.n_jobs() == 0);
+      CHECK(out.starts_with("HTTP/1.1 200"));
    }
 }
 
@@ -580,6 +602,7 @@ int main() {
    test_whole();
    test_stream();
    test_first_token();
+   test_whole_steps();
    test_busy();
    test_reuse();
    test_disconnect();
