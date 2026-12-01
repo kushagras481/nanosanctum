@@ -25,6 +25,13 @@ add_library(ns_core STATIC src/budget.cpp src/kv_ledger.cpp src/prefix_cache.cpp
 target_include_directories(ns_core PUBLIC src)
 target_link_libraries(ns_core PUBLIC ns_opts Threads::Threads)
 
+add_library(ns_json INTERFACE)
+target_include_directories(ns_json SYSTEM INTERFACE
+   "${CMAKE_CURRENT_SOURCE_DIR}/third_party/llama.cpp/vendor")
+
+add_library(ns_api STATIC src/api.cpp)
+target_link_libraries(ns_api PUBLIC ns_core PRIVATE ns_json)
+
 add_library(ns_llama STATIC src/llama_util.cpp)
 target_include_directories(ns_llama PUBLIC src)
 target_link_libraries(ns_llama PUBLIC ns_opts llama)
@@ -45,6 +52,10 @@ foreach(t budget kv_ledger prefix_cache runner scheduler utf8)
    add_test(NAME ${t} COMMAND test_${t})
 endforeach()
 set_tests_properties(runner PROPERTIES TIMEOUT 60)
+
+add_executable(test_api tests/test_api.cpp)
+target_link_libraries(test_api PRIVATE ns_api ns_json)
+add_test(NAME api COMMAND test_api)
 
 set(NS_MODEL "${CMAKE_CURRENT_SOURCE_DIR}/models/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
    CACHE FILEPATH "Model used by the model-backed tests")
