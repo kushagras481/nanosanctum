@@ -49,7 +49,10 @@ void scheduler::join() {
       auto &s = slots_[i];
       if (s && s->n_past < s->n_prompt) {
          const size_t len = cache_.join(static_cast<seq_id>(i), s->first(s->n_prompt - 1));
-         s->n_past = std::max(s->n_past, len);
+         if (len > s->n_past) {
+            s->n_cached += len - s->n_past;
+            s->n_past = len;
+         }
       }
    }
 }
@@ -67,7 +70,7 @@ void scheduler::admit() {
       if (!n_past) {
          return;
       }
-      it->emplace(slot{r.id, std::move(r.toks), n_prompt, *n_past, r.n_gen});
+      it->emplace(slot{r.id, std::move(r.toks), n_prompt, *n_past, *n_past, r.n_gen});
       wait_.pop_front();
    }
 }

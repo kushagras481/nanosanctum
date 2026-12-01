@@ -44,6 +44,7 @@ public:
    bool cancel(req_id req);
 
    req_id req_at(seq_id seq) const;
+   size_t cached_at(seq_id seq) const { return slot_at(seq).n_cached; }
    size_t n_waiting() const { return wait_.size(); }
    size_t n_active() const;
    bool idle() const { return wait_.empty() && n_active() == 0; }
@@ -63,6 +64,7 @@ private:
       std::vector<token> toks;
       size_t n_prompt;
       size_t n_past;
+      size_t n_cached;
       uint32_t n_gen;
 
       std::span<const token> first(size_t n) const { return std::span{toks}.first(n); }

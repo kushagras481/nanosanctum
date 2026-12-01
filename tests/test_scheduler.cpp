@@ -191,6 +191,7 @@ struct track {
    uint32_t stop;
    uint32_t n_out = 0;
    size_t n_seen = 0;
+   size_t n_run = 0;
    bool done = false;
    bool cut = false;
 };
@@ -308,6 +309,7 @@ void fuzz(uint32_t seed, uint32_t n_hold, bool join, bool cut, coverage &cov) {
          else {
             CHECK(t.n_out == 0);
             n_pre++;
+            t.n_run++;
          }
          const bool fresh = !t.started;
          if (fresh) {
@@ -333,7 +335,9 @@ void fuzz(uint32_t seed, uint32_t n_hold, bool join, bool cut, coverage &cov) {
 
       decode(s, m, items);
       for (const auto &it : items) {
-         CHECK(!it.out || m.read(it.seq) == reqs.at(s.req_at(it.seq)).want);
+         const auto &t = reqs.at(s.req_at(it.seq));
+         CHECK(!it.out || m.read(it.seq) == t.want);
+         CHECK(!it.out || s.cached_at(it.seq) + t.n_run == t.n_prompt);
       }
       for (const auto &it : items) {
          if (!it.out) {

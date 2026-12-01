@@ -127,7 +127,7 @@ void print_mem(const char *stage) {
 }
 
 bool warm_up(ns::engine &e) {
-   if (!e.submit(tokens(N_WARM, 100), 2)) {
+   if (!e.submit(tokens(N_WARM, 100), 2, true)) {
       return false;
    }
    while (!e.idle()) {
@@ -156,7 +156,7 @@ bool run(ns::engine &e, const workload &w) {
       const size_t id = sent.begin()->second;
       sent.erase(sent.begin());
       auto &a = agents[id];
-      const auto req = e.submit(a.toks, w.turns[id][a.turn].n_gen);
+      const auto req = e.submit(a.toks, w.turns[id][a.turn].n_gen, true);
       if (!req) {
          std::fprintf(stderr, "agent %zu turn %zu does not fit\n", id, a.turn);
          return false;
@@ -248,7 +248,7 @@ bool run(ns::engine &e, const workload &w) {
 }
 
 int main(int argc, char **argv) try {
-   ns::engine_cfg cfg{0, 0, 0, 0, 0, true};
+   ns::engine_cfg cfg{};
    uint32_t limit = 0;
    uint32_t reserve = 0;
    if (argc > 1 && std::string_view{argv[argc - 1]} == "--no-join") {

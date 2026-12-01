@@ -211,6 +211,42 @@ void run_cancel(llama_model *model) {
    fill(e);
 }
 
+void run_no_eog(llama_model *model) {
+   constexpr uint32_t N_OUT = 40;
+   const llama_vocab *vocab = llama_model_get_vocab(model);
+   ns::engine e{model, {512, 3, 64, 16, 8}};
+   const auto toks = ns::tokenize(
+      vocab, "<|start_header_id|>user<|end_header_id|>\n\nReply with just the word yes."
+             "<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n");
+   for (uint32_t round = 0; round < 2; round++) {
+      const auto stop = e.submit(toks, N_OUT);
+      const auto run = e.submit(toks, N_OUT, true);
+      const auto cut = e.submit(toks, N_OUT, true);
+      CHECK(stop && run && cut);
+      std::map<ns::req_id, std::vector<ns::event>> out;
+      bool live = true;
+      while (!e.idle()) {
+         for (const auto &ev : e.step()) {
+            CHECK(ev.eog == llama_vocab_is_eog(vocab, ev.tok));
+            CHECK(round == 0 || ev.n_cached == toks.size() - 1);
+            out[ev.req].push_back(ev);
+         }
+         if (live && out[*cut].size() == 1) {
+            CHECK(e.cancel(*cut));
+            live = false;
+         }
+      }
+      const auto &a = out[*stop];
+      const auto &b = out[*run];
+      std::printf("no_eog: stopped=%zu kept_going=%zu cached=%zu\n", a.size(), b.size(),
+                  b.back().n_cached);
+      CHECK(!live && out[*cut].size() == 1);
+      CHECK(a.size() < N_OUT && a.back().eog && a.back().done);
+      CHECK(b.size() == N_OUT && b.back().done);
+      CHECK(std::ranges::none_of(b, &ns::event::eog));
+   }
+}
+
 void run_quiz(llama_model *model) {
    const llama_vocab *vocab = llama_model_get_vocab(model);
    ns::engine e{model, CFG};
@@ -285,5 +321,6 @@ int main(int argc, char **argv) {
    run_turns(model.get(), 32);
    run_pressure(model.get());
    run_cancel(model.get());
+   run_no_eog(model.get());
    return 0;
 }

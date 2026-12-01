@@ -3,6 +3,7 @@
 #include "budget.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -37,6 +38,25 @@ llama_context_ptr open_ctx(llama_model *model, const engine_cfg &cfg) {
    return ctx;
 }
 
+llama_sampler_ptr make_no_eog(const llama_vocab *vocab) {
+   const token n_vocab = llama_vocab_n_tokens(vocab);
+   std::vector<llama_logit_bias> bias;
+   for (token t = 0; t < n_vocab; t++) {
+      if (llama_vocab_is_eog(vocab, t)) {
+         bias.push_back({t, -INFINITY});
+      }
+   }
+   llama_sampler_ptr chain{llama_sampler_chain_init(llama_sampler_chain_default_params())};
+   if (!chain) {
+      return nullptr;
+   }
+   auto *block = llama_sampler_init_logit_bias(n_vocab, static_cast<int32_t>(bias.size()),
+                                               bias.data());
+   llama_sampler_chain_add(chain.get(), block);
+   llama_sampler_chain_add(chain.get(), llama_sampler_init_greedy());
+   return chain;
+}
+
 }
 
 void llama_mem::copy(seq_id src, seq_id dst, uint32_t p0, uint32_t p1) {
@@ -56,23 +76,33 @@ void llama_mem::clear(seq_id seq) {
 }
 
 engine::engine(llama_model *model, const engine_cfg &cfg)
-    : vocab_{llama_model_get_vocab(model)}, ignore_eog_{cfg.ignore_eog},
-      ctx_{open_ctx(model, cfg)}, mem_{ctx_.get()}, batch_{llama_batch_ext_init(ctx_.get())},
-      smpl_{llama_sampler_init_greedy()},
+    : vocab_{llama_model_get_vocab(model)}, ctx_{open_ctx(model, cfg)}, mem_{ctx_.get()},
+      batch_{llama_batch_ext_init(ctx_.get())}, smpl_{llama_sampler_init_greedy()},
+      no_eog_smpl_{make_no_eog(vocab_)},
       sched_{{llama_n_ctx(ctx_.get()), cfg.n_slots, llama_n_batch(ctx_.get()), cfg.n_prefill,
               cfg.n_hold, cfg.join},
              mem_} {
-   if (!batch_ || !smpl_) {
+   if (!batch_ || !smpl_ || !no_eog_smpl_) {
       throw std::runtime_error("failed to create batch or sampler");
    }
 }
 
-std::optional<req_id> engine::submit(std::vector<token> toks, uint32_t n_gen) {
+std::optional<req_id> engine::submit(std::vector<token> toks, uint32_t n_gen,
+                                     bool ignore_eog) {
    const token n_vocab = llama_vocab_n_tokens(vocab_);
    if (std::ranges::any_of(toks, [&](token t) { return t < 0 || t >= n_vocab; })) {
       return std::nullopt;
    }
-   return sched_.submit(std::move(toks), n_gen);
+   const auto req = sched_.submit(std::move(toks), n_gen);
+   if (req && ignore_eog) {
+      no_eog_.insert(*req);
+   }
+   return req;
+}
+
+bool engine::cancel(req_id req) {
+   no_eog_.erase(req);
+   return sched_.cancel(req);
 }
 
 std::vector<event> engine::step() {
@@ -103,11 +133,16 @@ std::vector<event> engine::step() {
          continue;
       }
       const seq_id seq = items[i].seq;
-      const token tok = llama_sampler_sample(smpl_.get(), ctx_.get(), static_cast<int32_t>(i));
-      const bool eog = !ignore_eog_ && llama_vocab_is_eog(vocab_, tok);
       const req_id req = sched_.req_at(seq);
+      const size_t n_cached = sched_.cached_at(seq);
+      auto *smpl = no_eog_.contains(req) ? no_eog_smpl_.get() : smpl_.get();
+      const token tok = llama_sampler_sample(smpl, ctx_.get(), static_cast<int32_t>(i));
+      const bool eog = llama_vocab_is_eog(vocab_, tok);
       const bool done = sched_.accept(seq, tok, eog);
-      evs.push_back({req, tok, eog, done});
+      if (done) {
+         no_eog_.erase(req);
+      }
+      evs.push_back({req, tok, n_cached, eog, done});
    }
    return evs;
 }
