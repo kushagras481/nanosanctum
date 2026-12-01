@@ -1,18 +1,13 @@
 #include "check.h"
+#include "fake_codec.h"
 #include "fake_gen.h"
 #include "http.h"
+#include "net.h"
 #include "runner.h"
 
 #include "cpp-httplib/httplib.h"
 #include <nlohmann/json.hpp>
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
-
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -29,10 +24,6 @@ using namespace std::chrono_literals;
 using ns::job_st;
 using json = nlohmann::json;
 
-constexpr ns::token N_VOCAB = 1000;
-constexpr ns::token EURO = 300;
-constexpr ns::token BAD = 401;
-constexpr ns::token SAFE = 500;
 constexpr uint32_t MAX_GEN = 1 << 30;
 constexpr size_t MAX_BODY = 4096;
 constexpr auto POLLS = 250ms;
@@ -50,47 +41,6 @@ public:
       }
       return fake_gen::submit(std::move(t), n_gen, ignore_eog);
    }
-};
-
-class fake_codec : public ns::codec {
-public:
-   toks encode(std::string_view txt) const override {
-      toks out;
-      for (const unsigned char c : txt) {
-         out.push_back(c);
-      }
-      return out;
-   }
-
-   toks chat(const std::vector<ns::chat_msg> &msgs) const override {
-      toks out;
-      for (const auto &m : msgs) {
-         out.push_back(EURO + static_cast<ns::token>(m.role.size()) * 10);
-         for (const auto t : encode(m.txt)) {
-            out.push_back(t);
-         }
-      }
-      return out;
-   }
-
-   std::optional<std::string> piece(ns::token tok) const override {
-      switch (tok) {
-      case EURO:
-         return "\xE2\x82";
-      case EURO + 1:
-         return "\xAC";
-      case EURO + 2:
-         return "x";
-      case EURO + 3:
-         return "\xF0\x9F";
-      case BAD:
-         return std::nullopt;
-      default:
-         return std::string(1, static_cast<char>('a' + tok % 26));
-      }
-   }
-
-   bool valid(ns::token tok) const override { return tok >= 0 && tok < N_VOCAB; }
 };
 
 ns::http_cfg make_cfg(int port) {
@@ -112,14 +62,6 @@ struct fixture {
    ns::runner run;
    ns::http_server srv;
 };
-
-template <class F> void until(F f) {
-   const auto end = std::chrono::steady_clock::now() + LONG;
-   while (!f()) {
-      CHECK(std::chrono::steady_clock::now() < end);
-      std::this_thread::sleep_for(1ms);
-   }
-}
 
 httplib::Result post(const fixture &f, const char *path, const std::string &body,
                      const char *type = JSON) {
@@ -174,68 +116,6 @@ std::vector<std::string> events(const httplib::Result &r) {
    }
    return out;
 }
-
-json req(ns::token tok, uint32_t n_gen, bool stream = false) {
-   return {{"prompt", {tok}},    {"max_tokens", n_gen},         {"stream", stream},
-           {"ignore_eos", true}, {"return_token_ids", true}};
-}
-
-class raw {
-public:
-   explicit raw(const fixture &f) : fd_{socket(AF_INET, SOCK_STREAM, 0)} {
-      CHECK(fd_ >= 0);
-      const timeval tv{LONG.count(), 0};
-      CHECK(setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv) == 0);
-      sockaddr_in addr{};
-      addr.sin_family = AF_INET;
-      addr.sin_port = htons(static_cast<uint16_t>(f.srv.port()));
-      addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-      CHECK(connect(fd_, reinterpret_cast<const sockaddr *>(&addr), sizeof addr) == 0);
-   }
-   ~raw() { close(fd_); }
-   raw(const raw &) = delete;
-   raw &operator=(const raw &) = delete;
-
-   void post(const char *path, const json &body) {
-      const auto txt = body.dump();
-      const auto msg = "POST " + std::string{path} +
-                       " HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
-                       "Content-Length: " +
-                       std::to_string(txt.size()) + "\r\n\r\n" + txt;
-      CHECK(send(fd_, msg.data(), msg.size(), 0) == static_cast<ssize_t>(msg.size()));
-   }
-
-   void end_send() { CHECK(shutdown(fd_, SHUT_WR) == 0); }
-
-   const std::string &read_until(std::string_view s) {
-      size_t from = 0;
-      while (buf_.find(s, from) == std::string::npos) {
-         from = buf_.size() - std::min(buf_.size(), s.size());
-         CHECK(more());
-      }
-      return buf_;
-   }
-
-   const std::string &read_all() {
-      while (more()) {
-      }
-      return buf_;
-   }
-
-private:
-   bool more() {
-      char tmp[4096];
-      const auto n = recv(fd_, tmp, sizeof tmp, 0);
-      CHECK(n >= 0);
-      buf_.append(tmp, static_cast<size_t>(n));
-      return n > 0;
-   }
-
-   int fd_;
-   std::string buf_;
-};
-
-bool has(std::string_view s, std::string_view part) { return s.find(part) != s.npos; }
 
 void test_info() {
    const fixture f;
@@ -374,7 +254,7 @@ void test_stream() {
 
 void test_first_token() {
    fixture f{true};
-   raw a{f};
+   raw a{f.srv.port()};
    auto body = req(0, 2, true);
    body["stream_options"] = {{"include_usage", true}};
    a.post(TEXT, body);
@@ -391,7 +271,7 @@ void test_first_token() {
 
 void test_whole_steps() {
    fixture f{true};
-   raw a{f};
+   raw a{f.srv.port()};
    a.post(TEXT, req(0, 2));
    f.gen.wait_in_step();
    f.gen.free_steps(1);
@@ -406,8 +286,8 @@ void test_whole_steps() {
 
 void test_busy() {
    fixture f{true, 2};
-   raw a{f};
-   raw b{f};
+   raw a{f.srv.port()};
+   raw b{f.srv.port()};
    a.post(TEXT, req(0, 2, true));
    f.gen.wait_in_step();
    b.post(TEXT, req(0, 2));
@@ -426,7 +306,7 @@ void test_reuse() {
    const fixture f{false, 1};
    for (int i = 0; i < 500; i++) {
       const bool stream = i % 4 != 0;
-      raw c{f};
+      raw c{f.srv.port()};
       c.post(TEXT, req(0, 1 + i % 3, stream));
       const auto &out = c.read_until(stream ? "[DONE]" : "total_tokens");
       CHECK(f.run.n_jobs() == 0);
@@ -437,7 +317,7 @@ void test_reuse() {
 void test_disconnect() {
    for (const bool stream : {false, true}) {
       fixture f{true};
-      raw a{f};
+      raw a{f.srv.port()};
       a.post(TEXT, req(SAFE, MAX_GEN, stream));
       f.gen.wait_in_step();
       std::this_thread::sleep_for(POLLS);
@@ -451,7 +331,7 @@ void test_disconnect() {
    {
       fixture f{true};
       {
-         raw a{f};
+         raw a{f.srv.port()};
          a.post(TEXT, req(SAFE, MAX_GEN, true));
          f.gen.wait_in_step();
          f.gen.free_steps(1);
@@ -464,7 +344,7 @@ void test_disconnect() {
    }
    {
       fixture f{true};
-      raw a{f};
+      raw a{f.srv.port()};
       a.post(TEXT, req(SAFE, MAX_GEN));
       f.gen.wait_in_step();
       f.gen.free_steps(1);
@@ -476,7 +356,7 @@ void test_disconnect() {
    }
    {
       fixture f;
-      raw a{f};
+      raw a{f.srv.port()};
       a.post(TEXT, req(SAFE, MAX_GEN));
       a.end_send();
       CHECK(a.read_all().starts_with("HTTP/1.1 400"));
@@ -488,7 +368,7 @@ void test_slow_client() {
    constexpr int HALF = 100000;
    fixture f{true};
    {
-      raw a{f};
+      raw a{f.srv.port()};
       a.post(TEXT, req(SAFE, 2 * HALF, true));
       f.gen.wait_in_step();
       f.gen.free_steps(HALF);
@@ -526,8 +406,8 @@ void test_port() {
 
 void test_failure() {
    fixture f{true};
-   raw a{f};
-   raw b{f};
+   raw a{f.srv.port()};
+   raw b{f.srv.port()};
    a.post(TEXT, req(SAFE, MAX_GEN, true));
    f.gen.wait_in_step();
    f.gen.free_steps(1);
@@ -552,8 +432,8 @@ void test_failure() {
 
 void test_stop() {
    fixture f{true};
-   raw a{f};
-   raw b{f};
+   raw a{f.srv.port()};
+   raw b{f.srv.port()};
    a.post(TEXT, req(SAFE, MAX_GEN, true));
    f.gen.wait_in_step();
    f.gen.free_steps(1);
@@ -581,7 +461,7 @@ void test_stop() {
 
 void test_grace() {
    fixture f;
-   std::optional<raw> a{std::in_place, f};
+   std::optional<raw> a{std::in_place, f.srv.port()};
    a->post(TEXT, req(SAFE, 200000, true));
    until([&] { return f.gen.n_submit() == 1 && f.gen.idle(); });
    CHECK(f.run.n_jobs() == 1);

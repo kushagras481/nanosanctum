@@ -1,6 +1,6 @@
 #include "args.h"
-#include "budget.h"
 #include "engine.h"
+#include "startup.h"
 #include "usage.h"
 
 #include <algorithm>
@@ -19,9 +19,6 @@
 #include <vector>
 
 namespace {
-
-constexpr uint32_t N_WARM = 64;
-constexpr uint64_t MB = 1'000'000;
 
 using clk = std::chrono::steady_clock;
 using tokens = std::vector<ns::token>;
@@ -93,23 +90,6 @@ std::optional<workload> load(const char *path) {
 
 double ms(clk::time_point beg, clk::time_point end) {
    return std::chrono::duration<double, std::milli>(end - beg).count();
-}
-
-void print_mem(const char *stage) {
-   if (const auto mem = ns::read_mem()) {
-      std::fprintf(stderr, "mem %s used=%llu\n", stage,
-                   static_cast<unsigned long long>(mem->used()));
-   }
-}
-
-bool warm_up(ns::engine &e) {
-   if (!e.submit(tokens(N_WARM, 100), 2, true)) {
-      return false;
-   }
-   while (!e.idle()) {
-      e.step();
-   }
-   return true;
 }
 
 bool run(ns::engine &e, const workload &w) {
@@ -209,8 +189,8 @@ int main(int argc, char **argv) try {
                    argv[0]);
       return 2;
    }
-   cfg.mem_limit = limit * MB;
-   cfg.mem_reserve = reserve * MB;
+   cfg.mem_limit = limit * ns::MB;
+   cfg.mem_reserve = reserve * ns::MB;
    const auto w = load(argv[2]);
    if (!w) {
       std::fprintf(stderr, "bad workload: %s\n", argv[2]);
@@ -218,22 +198,22 @@ int main(int argc, char **argv) try {
    }
    cfg.n_slots = static_cast<uint32_t>(w->turns.size());
 
-   print_mem("start");
+   ns::print_mem("start");
    const ns::backend be;
    const auto model = ns::load_model(argv[1]);
    if (!model) {
       std::fprintf(stderr, "failed to load %s\n", argv[1]);
       return 1;
    }
-   print_mem("model");
+   ns::print_mem("model");
    ns::engine e{model.get(), cfg};
-   print_mem("ctx");
-   if (!warm_up(e)) {
+   ns::print_mem("ctx");
+   if (!ns::warm_up(e)) {
       return 1;
    }
-   print_mem("warm");
+   ns::print_mem("warm");
    const bool ok = run(e, *w);
-   print_mem("end");
+   ns::print_mem("end");
    return ok ? 0 : 1;
 }
 catch (const std::exception &e) {

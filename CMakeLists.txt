@@ -21,7 +21,7 @@ target_compile_options(ns_opts INTERFACE -Wall -Wextra -Wpedantic)
 find_package(Threads REQUIRED)
 
 add_library(ns_core STATIC src/budget.cpp src/kv_ledger.cpp src/prefix_cache.cpp
-   src/runner.cpp src/scheduler.cpp src/usage.cpp src/utf8.cpp)
+   src/runner.cpp src/scheduler.cpp src/server_opts.cpp src/usage.cpp src/utf8.cpp)
 target_include_directories(ns_core PUBLIC src)
 target_link_libraries(ns_core PUBLIC ns_opts Threads::Threads)
 
@@ -37,14 +37,15 @@ target_compile_features(ns_httplib PRIVATE cxx_std_20)
 target_compile_options(ns_httplib PRIVATE -w)
 target_link_libraries(ns_httplib PUBLIC ns_json Threads::Threads)
 
-add_library(ns_http STATIC src/http.cpp)
+add_library(ns_http STATIC src/http.cpp src/serve.cpp)
 target_link_libraries(ns_http PUBLIC ns_core PRIVATE ns_api ns_httplib)
 
 add_library(ns_llama STATIC src/llama_util.cpp)
 target_include_directories(ns_llama PUBLIC src)
 target_link_libraries(ns_llama PUBLIC ns_opts llama)
 
-add_library(ns_engine STATIC src/engine.cpp src/chat.cpp src/agent.cpp)
+add_library(ns_engine STATIC src/engine.cpp src/chat.cpp src/agent.cpp
+   src/startup.cpp)
 target_link_libraries(ns_engine PUBLIC ns_core ns_llama)
 
 add_executable(ns_smoke src/smoke.cpp)
@@ -53,8 +54,11 @@ target_link_libraries(ns_smoke PRIVATE ns_llama)
 add_executable(ns_bench src/bench.cpp)
 target_link_libraries(ns_bench PRIVATE ns_engine)
 
+add_executable(ns_server src/server.cpp)
+target_link_libraries(ns_server PRIVATE ns_engine ns_http)
+
 enable_testing()
-foreach(t budget kv_ledger prefix_cache runner scheduler usage utf8)
+foreach(t budget kv_ledger prefix_cache runner scheduler server_opts usage utf8)
    add_executable(test_${t} tests/test_${t}.cpp)
    target_link_libraries(test_${t} PRIVATE ns_core)
    add_test(NAME ${t} COMMAND test_${t})
@@ -65,10 +69,12 @@ add_executable(test_api tests/test_api.cpp)
 target_link_libraries(test_api PRIVATE ns_api ns_json)
 add_test(NAME api COMMAND test_api)
 
-add_executable(test_http tests/test_http.cpp)
-target_link_libraries(test_http PRIVATE ns_http ns_httplib ns_json)
-add_test(NAME http COMMAND test_http)
-set_tests_properties(http PROPERTIES TIMEOUT 120)
+foreach(t http serve)
+   add_executable(test_${t} tests/test_${t}.cpp)
+   target_link_libraries(test_${t} PRIVATE ns_http ns_httplib ns_json)
+   add_test(NAME ${t} COMMAND test_${t})
+   set_tests_properties(${t} PROPERTIES TIMEOUT 120 LABELS port)
+endforeach()
 
 set(NS_MODEL "${CMAKE_CURRENT_SOURCE_DIR}/models/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
    CACHE FILEPATH "Model used by the model-backed tests")
