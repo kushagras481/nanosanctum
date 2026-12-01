@@ -78,6 +78,12 @@ endforeach()
 
 set(NS_MODEL "${CMAKE_CURRENT_SOURCE_DIR}/models/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
    CACHE FILEPATH "Model used by the model-backed tests")
+set(NS_VOCAB "${CMAKE_CURRENT_SOURCE_DIR}/third_party/llama.cpp/models/ggml-vocab-gpt-2.gguf")
+add_executable(test_chat tests/test_chat.cpp)
+target_link_libraries(test_chat PRIVATE ns_engine)
+add_test(NAME chat COMMAND test_chat ${NS_MODEL} ${NS_VOCAB})
+set_tests_properties(chat PROPERTIES SKIP_RETURN_CODE 77)
+
 foreach(t kv_real engine agent)
    add_executable(test_${t} tests/test_${t}.cpp)
    target_link_libraries(test_${t} PRIVATE ns_engine)
