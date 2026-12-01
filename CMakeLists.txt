@@ -21,7 +21,7 @@ target_compile_options(ns_opts INTERFACE -Wall -Wextra -Wpedantic)
 find_package(Threads REQUIRED)
 
 add_library(ns_core STATIC src/budget.cpp src/kv_ledger.cpp src/prefix_cache.cpp
-   src/runner.cpp src/scheduler.cpp)
+   src/runner.cpp src/scheduler.cpp src/utf8.cpp)
 target_include_directories(ns_core PUBLIC src)
 target_link_libraries(ns_core PUBLIC ns_opts Threads::Threads)
 
@@ -39,7 +39,7 @@ add_executable(ns_bench src/bench.cpp)
 target_link_libraries(ns_bench PRIVATE ns_engine)
 
 enable_testing()
-foreach(t budget kv_ledger prefix_cache runner scheduler)
+foreach(t budget kv_ledger prefix_cache runner scheduler utf8)
    add_executable(test_${t} tests/test_${t}.cpp)
    target_link_libraries(test_${t} PRIVATE ns_core)
    add_test(NAME ${t} COMMAND test_${t})
