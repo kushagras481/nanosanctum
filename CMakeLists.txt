@@ -19,6 +19,7 @@ target_compile_features(ns_opts INTERFACE cxx_std_20)
 target_compile_options(ns_opts INTERFACE -Wall -Wextra -Wpedantic)
 
 find_package(Threads REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 add_library(ns_core STATIC src/budget.cpp src/kv_ledger.cpp src/prefix_cache.cpp
    src/runner.cpp src/scheduler.cpp src/server_opts.cpp src/usage.cpp src/utf8.cpp)
@@ -75,6 +76,10 @@ foreach(t http serve)
    add_test(NAME ${t} COMMAND test_${t})
    set_tests_properties(${t} PROPERTIES TIMEOUT 120 LABELS port)
 endforeach()
+
+add_test(NAME stream
+   COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stream.py")
+set_tests_properties(stream PROPERTIES TIMEOUT 120 LABELS port)
 
 set(NS_MODEL "${CMAKE_CURRENT_SOURCE_DIR}/models/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
    CACHE FILEPATH "Model used by the model-backed tests")
