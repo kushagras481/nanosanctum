@@ -14,9 +14,12 @@ struct job_state {
    std::atomic<bool> cut = false;
    std::shared_ptr<std::atomic<size_t>> cnt;
 
-   ~job_state() {
+   ~job_state() { release(); }
+
+   void release() {
       if (cnt) {
          --*cnt;
+         cnt.reset();
       }
    }
 
@@ -44,7 +47,13 @@ struct job_state {
    }
 };
 
-job::~job() { s_->cut = true; }
+job::~job() {
+   s_->cut = true;
+   const std::lock_guard lk{s_->m};
+   if (s_->out.st != job_st::live) {
+      s_->release();
+   }
+}
 
 update job::next(std::chrono::milliseconds wait) {
    std::unique_lock lk{s_->m};
