@@ -55,6 +55,7 @@ public:
    job_st state() const;
    std::string error() const;
    size_t n_jobs() const { return *n_jobs_; }
+   size_t max_jobs() const { return max_jobs_; }
 
 private:
    struct request {

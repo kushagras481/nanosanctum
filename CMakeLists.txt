@@ -32,6 +32,14 @@ target_include_directories(ns_json SYSTEM INTERFACE
 add_library(ns_api STATIC src/api.cpp)
 target_link_libraries(ns_api PUBLIC ns_core PRIVATE ns_json)
 
+add_library(ns_httplib STATIC third_party/llama.cpp/vendor/cpp-httplib/httplib.cpp)
+target_compile_features(ns_httplib PRIVATE cxx_std_20)
+target_compile_options(ns_httplib PRIVATE -w)
+target_link_libraries(ns_httplib PUBLIC ns_json Threads::Threads)
+
+add_library(ns_http STATIC src/http.cpp)
+target_link_libraries(ns_http PUBLIC ns_core PRIVATE ns_api ns_httplib)
+
 add_library(ns_llama STATIC src/llama_util.cpp)
 target_include_directories(ns_llama PUBLIC src)
 target_link_libraries(ns_llama PUBLIC ns_opts llama)
@@ -56,6 +64,11 @@ set_tests_properties(runner PROPERTIES TIMEOUT 60)
 add_executable(test_api tests/test_api.cpp)
 target_link_libraries(test_api PRIVATE ns_api ns_json)
 add_test(NAME api COMMAND test_api)
+
+add_executable(test_http tests/test_http.cpp)
+target_link_libraries(test_http PRIVATE ns_http ns_httplib ns_json)
+add_test(NAME http COMMAND test_http)
+set_tests_properties(http PROPERTIES TIMEOUT 120)
 
 set(NS_MODEL "${CMAKE_CURRENT_SOURCE_DIR}/models/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
    CACHE FILEPATH "Model used by the model-backed tests")
