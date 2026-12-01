@@ -143,12 +143,33 @@ def ns_job(a, wl, n_hold, extra=()):
    }
 
 
+def retry_args(a):
+   return [] if a.retries is None else ["--retries", a.retries]
+
+
+def stream_client(a, wl, api, extra=()):
+   return [sys.executable, HERE / "stream.py", wl, "--api", api, *extra, *retry_args(a)]
+
+
+def ns_st_job(a, wl, n_slots, n_hold, extra=()):
+   fit = ["--limit-mb", a.limit_mb, "--reserve-mb", a.reserve_mb] if a.limit_mb else []
+   return {
+      "cmd": [a.ns_server, a.model, "--ctx", a.n_ctx, "--slots", n_slots, "--batch", a.n_batch,
+              "--prefill", a.n_prefill, "--hold", n_hold, *fit, *extra],
+      "client": stream_client(a, wl, "ns"),
+   }
+
+
 def srv_job(a, wl, n_slots, extra, client=()):
    cmd = [a.server, "-m", a.model, "--host", "127.0.0.1", "--offline", "-fit", "off",
           "-ngl", 99, "-c", a.n_ctx, "-b", a.n_batch, "-np", n_slots, "-kvu",
           "-t", 4, *shlex.split(a.srv_args), *extra]
-   retry = [] if a.retries is None else ["--retries", a.retries]
-   return {"cmd": cmd, "client": [sys.executable, HERE / "serve.py", wl, *client, *retry]}
+   return {"cmd": cmd,
+           "client": [sys.executable, HERE / "serve.py", wl, *client, *retry_args(a)]}
+
+
+def srv_st_job(a, wl, n_slots, extra, client=()):
+   return {**srv_job(a, wl, n_slots, extra), "client": stream_client(a, wl, "llama", client)}
 
 
 def all_jobs(a, wl):
@@ -164,6 +185,14 @@ def all_jobs(a, wl):
       "srv_ram": srv_job(a, wl, n, []),
       "srv_slot_fit": srv_job(a, wl, n_fit, ["-cram", 0]),
       "srv_ram_fit": srv_job(a, wl, n_fit, []),
+      "ns_off_st": ns_st_job(a, wl, n, 0),
+      "ns_on_st": ns_st_job(a, wl, n, a.n_hold),
+      "ns_nojoin_st": ns_st_job(a, wl, n, a.n_hold, ["--no-join"]),
+      "srv_off_st": srv_st_job(a, wl, n, ["-cram", 0], ["--no-reuse"]),
+      "srv_slot_st": srv_st_job(a, wl, n, ["-cram", 0]),
+      "srv_ram_st": srv_st_job(a, wl, n, []),
+      "srv_slot_fit_st": srv_st_job(a, wl, n_fit, ["-cram", 0]),
+      "srv_ram_fit_st": srv_st_job(a, wl, n_fit, []),
    }
 
 
@@ -180,7 +209,7 @@ def run_job(job, stem, procs, limit):
 
 def measure(name, job, rep, a):
    procs = []
-   srv_rc = None
+   srv_rc = end_rc = None
    with monitor(a.floor_mib, procs) as mon:
       beg = time.monotonic()
       try:
@@ -191,10 +220,12 @@ def measure(name, job, rep, a):
          if job["client"] and procs:
             srv_rc = procs[0].poll()
          stop(procs)
+         if job["client"] and procs:
+            end_rc = procs[0].returncode
       secs = time.monotonic() - beg
    cmd = [str(c) for c in job["cmd"]]
-   return {"case": name, "rep": rep, "rc": rc, "srv_rc": srv_rc, "low_mem": mon.low,
-           "secs": round(secs, 1), "cmd": cmd, **mon.stats()}
+   return {"case": name, "rep": rep, "rc": rc, "srv_rc": srv_rc, "end_rc": end_rc,
+           "low_mem": mon.low, "secs": round(secs, 1), "cmd": cmd, **mon.stats()}
 
 
 def main():
@@ -203,6 +234,7 @@ def main():
    p.add_argument("--workload", required=True, nargs="+")
    p.add_argument("--out", type=Path, required=True)
    p.add_argument("--ns-bench", default="build/ns_bench")
+   p.add_argument("--ns-server", default="build/ns_server")
    p.add_argument("--server", default="build-server/bin/llama-server")
    p.add_argument("--srv-args", default="")
    p.add_argument("--cases", default="ns_off,ns_on,srv_off,srv_slot,srv_ram")
