@@ -18,9 +18,12 @@ add_library(ns_opts INTERFACE)
 target_compile_features(ns_opts INTERFACE cxx_std_20)
 target_compile_options(ns_opts INTERFACE -Wall -Wextra -Wpedantic)
 
-add_library(ns_core STATIC src/budget.cpp src/kv_ledger.cpp src/prefix_cache.cpp src/scheduler.cpp)
+find_package(Threads REQUIRED)
+
+add_library(ns_core STATIC src/budget.cpp src/kv_ledger.cpp src/prefix_cache.cpp
+   src/runner.cpp src/scheduler.cpp)
 target_include_directories(ns_core PUBLIC src)
-target_link_libraries(ns_core PUBLIC ns_opts)
+target_link_libraries(ns_core PUBLIC ns_opts Threads::Threads)
 
 add_library(ns_llama STATIC src/llama_util.cpp)
 target_include_directories(ns_llama PUBLIC src)
@@ -36,11 +39,12 @@ add_executable(ns_bench src/bench.cpp)
 target_link_libraries(ns_bench PRIVATE ns_engine)
 
 enable_testing()
-foreach(t budget kv_ledger prefix_cache scheduler)
+foreach(t budget kv_ledger prefix_cache runner scheduler)
    add_executable(test_${t} tests/test_${t}.cpp)
    target_link_libraries(test_${t} PRIVATE ns_core)
    add_test(NAME ${t} COMMAND test_${t})
 endforeach()
+set_tests_properties(runner PROPERTIES TIMEOUT 60)
 
 set(NS_MODEL "${CMAKE_CURRENT_SOURCE_DIR}/models/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
    CACHE FILEPATH "Model used by the model-backed tests")
