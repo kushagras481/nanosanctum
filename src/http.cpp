@@ -265,8 +265,9 @@ void http_server::impl::generate(api_kind kind, const httplib::Request &hreq,
    const size_t n_prompt = toks.size();
    const auto id = (kind == api_kind::text ? "cmpl-" : "chatcmpl-") + std::to_string(t0) + "-" +
                    std::to_string(n_req++);
+   api_fmt fmt{kind, req, id, model, now(), req.ids ? toks : std::vector<token>{}};
    const auto out =
-      std::make_shared<reply>(cdc, kind, api_fmt{kind, req, id, model, now()},
+      std::make_shared<reply>(cdc, kind, std::move(fmt),
                               run.submit(std::move(toks), req.n_gen, req.ignore_eos), n_prompt);
    out->wait(hreq);
    if (!req.stream) {

@@ -217,13 +217,14 @@ api_req parse_req(api_kind kind, std::string_view body) {
    return r;
 }
 
-api_fmt::api_fmt(api_kind kind, const api_req &req, std::string id, std::string model, int64_t t)
+api_fmt::api_fmt(api_kind kind, const api_req &req, std::string id, std::string model, int64_t t,
+                 std::vector<token> prompt)
     : kind_{kind}, usage_{req.usage}, ids_{req.ids}, id_{std::move(id)},
-      model_{std::move(model)}, t_{t} {}
+      model_{std::move(model)}, t_{t}, prompt_{std::move(prompt)} {}
 
 std::string api_fmt::piece(std::string_view txt, token tok) {
-   const bool role = std::exchange(first_, false);
-   return chunk(txt, {tok}, role, nullptr);
+   const bool first = std::exchange(first_, false);
+   return chunk(txt, {tok}, first, nullptr);
 }
 
 std::string api_fmt::finish(std::string_view txt, bool eog, const api_usage &u) const {
@@ -252,16 +253,19 @@ std::string api_fmt::whole(std::string_view txt, const std::vector<token> &toks,
       c["token_ids"] = toks;
    }
    auto j = wrap(id_, chat ? "chat.completion" : "text_completion", t_, model_, json::array({c}));
+   if (ids_) {
+      j["prompt_token_ids"] = prompt_;
+   }
    j["usage"] = usage_json(u);
    return dump(j);
 }
 
-std::string api_fmt::chunk(std::string_view txt, const std::vector<token> &toks, bool role,
+std::string api_fmt::chunk(std::string_view txt, const std::vector<token> &toks, bool first,
                            const char *why) const {
    json c{{"index", 0}};
    if (kind_ == api_kind::chat) {
       c["delta"] = json::object();
-      if (role) {
+      if (first) {
          c["delta"]["role"] = "assistant";
       }
       if (!why || !txt.empty()) {
@@ -277,6 +281,9 @@ std::string api_fmt::chunk(std::string_view txt, const std::vector<token> &toks,
       c["token_ids"] = toks;
    }
    auto j = wrap(id_, chunk_type(kind_), t_, model_, json::array({c}));
+   if (ids_ && first) {
+      j["prompt_token_ids"] = prompt_;
+   }
    if (usage_) {
       j["usage"] = nullptr;
    }

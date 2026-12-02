@@ -46,7 +46,8 @@ api_req parse_req(api_kind kind, std::string_view body);
 
 class api_fmt {
 public:
-   api_fmt(api_kind kind, const api_req &req, std::string id, std::string model, int64_t t);
+   api_fmt(api_kind kind, const api_req &req, std::string id, std::string model, int64_t t,
+           std::vector<token> prompt);
 
    std::string piece(std::string_view txt, token tok);
    std::string finish(std::string_view txt, bool eog, const api_usage &u) const;
@@ -54,7 +55,7 @@ public:
                      const api_usage &u) const;
 
 private:
-   std::string chunk(std::string_view txt, const std::vector<token> &toks, bool role,
+   std::string chunk(std::string_view txt, const std::vector<token> &toks, bool first,
                      const char *why) const;
 
    api_kind kind_;
@@ -64,6 +65,7 @@ private:
    std::string id_;
    std::string model_;
    int64_t t_;
+   std::vector<token> prompt_;
 };
 
 std::string sse(std::string_view data);

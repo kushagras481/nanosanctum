@@ -172,6 +172,7 @@ void test_whole() {
    CHECK(r.at("model") == "m");
    CHECK(r.at("choices")[0].at("text") == "cde");
    CHECK(r.at("choices")[0].at("token_ids") == json({2, 3, 4}));
+   CHECK(r.at("prompt_token_ids") == json({2}));
    CHECK(r.at("choices")[0].at("finish_reason") == "length");
    CHECK(r.at("usage").at("prompt_tokens") == 1);
    CHECK(r.at("usage").at("completion_tokens") == 3);
@@ -183,6 +184,7 @@ void test_whole() {
    CHECK(r.at("id") != id);
    CHECK(r.at("choices")[0].at("text") == "nopq");
    CHECK(r.at("choices")[0].at("token_ids") == json({65, 66, 67, 68, 69}));
+   CHECK(r.at("prompt_token_ids") == json({65, 66}));
    CHECK(r.at("choices")[0].at("finish_reason") == "stop");
    CHECK(r.at("usage").at("prompt_tokens") == 2);
    CHECK(r.at("usage").at("completion_tokens") == 5);
@@ -197,6 +199,10 @@ void test_whole() {
    CHECK(r.at("choices")[0].at("message") ==
          json({{"role", "assistant"}, {"content", "cd"}}));
    CHECK(r.at("usage").at("prompt_tokens") == 3);
+   CHECK(!r.contains("prompt_token_ids") && !r.at("choices")[0].contains("token_ids"));
+   r = ok(post(f, CHAT, {{"messages", msgs}, {"max_tokens", 2}, {"return_token_ids", true}}));
+   CHECK(r.at("prompt_token_ids") == json({EURO + 40, 'h', 'i'}));
+   CHECK(r.at("choices")[0].at("token_ids") == json({EURO + 40, EURO + 41}));
 
    check_err(post(f, TEXT, req(BAD - 1, 3)), 500, nullptr, nullptr);
    until([&] { return f.run.n_jobs() == 0; });
@@ -221,6 +227,10 @@ void test_stream() {
    CHECK(use.at("prompt_tokens_details").at("cached_tokens") == 2);
    CHECK(evs[5] == "[DONE]");
    CHECK(json::parse(evs[0]).at("id") == json::parse(evs[4]).at("id"));
+   CHECK(json::parse(evs[0]).at("prompt_token_ids") == json({2}));
+   for (int i = 1; i < 5; i++) {
+      CHECK(!json::parse(evs[i]).contains("prompt_token_ids"));
+   }
 
    body["ignore_eos"] = false;
    body["max_tokens"] = 9;
@@ -245,6 +255,13 @@ void test_stream() {
          json({{"role", "assistant"}, {"content", "c"}}));
    CHECK(json::parse(evs[1]).at("choices")[0].at("delta") == json({{"content", "d"}}));
    CHECK(evs[3] == "[DONE]");
+   CHECK(!json::parse(evs[0]).contains("prompt_token_ids"));
+   evs = events(post(f, CHAT, {{"messages", msgs}, {"max_tokens", 2}, {"stream", true},
+                               {"return_token_ids", true}}));
+   CHECK(evs.size() == 4);
+   CHECK(json::parse(evs[0]).at("prompt_token_ids") == json({EURO + 40, 'h', 'i'}));
+   CHECK(json::parse(evs[0]).at("choices")[0].at("token_ids") == json({EURO + 40}));
+   CHECK(!json::parse(evs[1]).contains("prompt_token_ids"));
 
    evs = events(post(f, TEXT, req(BAD - 1, MAX_GEN, true)));
    CHECK(!evs.empty());

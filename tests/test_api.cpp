@@ -201,7 +201,7 @@ void test_stream() {
             ns::api_req r;
             r.ids = ids;
             r.usage = use;
-            ns::api_fmt f{kind, r, "x-1", "m", 9};
+            ns::api_fmt f{kind, r, "x-1", "m", 9, {3, 1, 4}};
             const auto got = events(f.piece("", 5) + f.piece("a\n\n\"", 6) +
                                     f.finish("", true, {10, 3, 4}));
             const bool c = kind == CHAT;
@@ -213,6 +213,9 @@ void test_stream() {
                   ch["token_ids"] = tok;
                }
                auto j = base(c ? "chat.completion.chunk" : "text_completion", ch);
+               if (ids && want.empty()) {
+                  j["prompt_token_ids"] = json::array({3, 1, 4});
+               }
                if (use) {
                   j["usage"] = nullptr;
                }
@@ -253,11 +256,15 @@ void test_whole() {
       }
       auto want_t = base("text_completion", t);
       auto want_c = base("chat.completion", c);
+      if (ids) {
+         want_t["prompt_token_ids"] = json::array({3, 1, 4});
+         want_c["prompt_token_ids"] = json::array({2, 7});
+      }
       want_t["usage"] = want_c["usage"] =
          json::parse(R"({"prompt_tokens":10,"completion_tokens":2,"total_tokens":12,)"
                      R"("prompt_tokens_details":{"cached_tokens":4}})");
-      const ns::api_fmt ft{TEXT, r, "x-1", "m", 9};
-      const ns::api_fmt fc{CHAT, r, "x-1", "m", 9};
+      const ns::api_fmt ft{TEXT, r, "x-1", "m", 9, {3, 1, 4}};
+      const ns::api_fmt fc{CHAT, r, "x-1", "m", 9, {2, 7}};
       CHECK(json::parse(ft.whole("ab", {7, 8}, false, {10, 2, 4})) == want_t);
       CHECK(json::parse(fc.whole("ab", {7, 8}, true, {10, 2, 4})) == want_c);
    }
