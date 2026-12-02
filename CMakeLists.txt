@@ -81,6 +81,10 @@ add_test(NAME stream
    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_stream.py")
 set_tests_properties(stream PROPERTIES TIMEOUT 120 LABELS port)
 
+add_test(NAME tools
+   COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tools.py")
+set_tests_properties(tools PROPERTIES TIMEOUT 120)
+
 set(NS_MODEL "${CMAKE_CURRENT_SOURCE_DIR}/models/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
    CACHE FILEPATH "Model used by the model-backed tests")
 set(NS_VOCAB "${CMAKE_CURRENT_SOURCE_DIR}/third_party/llama.cpp/models/ggml-vocab-gpt-2.gguf")
