@@ -30,7 +30,7 @@ std::vector<token> chat_fmt::start(std::string_view sys) const {
 std::vector<token> chat_fmt::prompt(const std::vector<chat_msg> &msgs) const {
    std::vector<token> toks{bos_};
    for (const auto &m : msgs) {
-      add_msg(toks, m.role, m.txt);
+      add_msg(toks, m.role == "tool" ? "ipython" : m.role, m.txt);
    }
    add_reply(toks);
    return toks;

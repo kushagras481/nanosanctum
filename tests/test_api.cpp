@@ -89,8 +89,10 @@ void test_prompts() {
 
    const auto r = ns::parse_req(CHAT, R"({"messages":[{"role":"system","content":"s"},)"
                                       R"({"role":"user","content":""},)"
-                                      R"({"role":"assistant","content":"a"}]})");
-   CHECK(std::get<msgs>(r.in) == (msgs{{"system", "s"}, {"user", ""}, {"assistant", "a"}}));
+                                      R"({"role":"assistant","content":"a"},)"
+                                      R"({"role":"tool","content":"t"}]})");
+   CHECK(std::get<msgs>(r.in) ==
+         (msgs{{"system", "s"}, {"user", ""}, {"assistant", "a"}, {"tool", "t"}}));
    for (const char *m : {"null", "\"hi\"", "{}", "[]"}) {
       bad(CHAT, std::string{R"({"messages":)"} + m + "}", "messages");
    }
@@ -101,7 +103,10 @@ void test_prompts() {
    } cases[] = {
       {"5", "messages[1]"},
       {R"({"content":"a"})", "messages[1].role"},
-      {R"({"role":"tool","content":"a"})", "messages[1].role"},
+      {R"({"role":"ipython","content":"a"})", "messages[1].role"},
+      {R"({"role":"function","content":"a"})", "messages[1].role"},
+      {R"({"role":"Tool","content":"a"})", "messages[1].role"},
+      {R"({"role":"tool","content":"a","tool_call_id":"b"})", "messages[1].tool_call_id"},
       {R"({"role":1,"content":"a"})", "messages[1].role"},
       {R"({"role":"user"})", "messages[1].content"},
       {R"({"role":"user","content":[{"type":"text","text":"a"}]})", "messages[1].content"},

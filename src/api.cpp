@@ -28,7 +28,7 @@ constexpr const char *CHAT_KEYS[] = {
 };
 constexpr const char *STREAM_KEYS[] = {"include_usage"};
 constexpr const char *MSG_KEYS[] = {"role", "content"};
-constexpr const char *ROLES[] = {"system", "user", "assistant"};
+constexpr const char *ROLES[] = {"system", "user", "assistant", "tool"};
 
 std::string dump(const json &j) { return j.dump(-1, ' ', false, json::error_handler_t::replace); }
 
@@ -128,7 +128,7 @@ std::vector<chat_msg> get_msgs(const json &j) {
       const auto *role = get(m, "role");
       if (!role || !role->is_string() ||
           std::ranges::find(ROLES, role->get<std::string>()) == std::end(ROLES)) {
-         fail(at + ".role", "must be system, user or assistant");
+         fail(at + ".role", "must be system, user, assistant or tool");
       }
       const auto *txt = get(m, "content");
       if (!txt || !txt->is_string()) {
