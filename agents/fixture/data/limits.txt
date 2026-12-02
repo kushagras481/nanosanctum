@@ -1,0 +1,5 @@
+; monthly spending limits
+food = 150.00
+fun = 100.00
+travel = 80.00
+bills = 120.00

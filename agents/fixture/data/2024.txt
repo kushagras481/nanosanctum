@@ -1,0 +1,22 @@
+; household ledger for early 2024
+2024-01-02 salary 3200.00 #work
+2024-01-03 rent -1450.00 #home
+2024-01-05 groceries at corner shop -84.20 #food #home
+2024-01-09 bus pass -64.00 #travel
+2024-01-14 dinner with sam -38.75 #food #fun
+2024-01-20 electricity -71.33 #home #bills
+2024-01-28 refund for headphones 59.99 #fun
+2024-02-01 salary 3200.00 #work
+2024-02-02 rent -1450.00 #home
+2024-02-06 groceries -97.45 #food #home
+2024-02-11 coffee -4.50 #food
+2024-02-13 train to the coast -46.80 #travel #fun
+2024-02-20 internet -45.00 #home #bills
+2024-02-29 leap day cake -12.00 #food #fun
+2024-03-01 salary 3200.00 #work
+2024-03-02 rent -1450.00 #home
+2024-03-04 groceries -0.50 #food
+2024-03-07 phone bill -30.00 #bills
+2024-03-15 concert tickets -120.00 #fun
+2024-03-31 bonus 500.00 #work
+2024-04-31 groceries -12.00 #food
