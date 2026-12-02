@@ -1,0 +1,169 @@
+{
+   "dev": [
+      0
+   ],
+   "final": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+   ],
+   "sets": [
+      [
+         [
+            "List the files in this project.",
+            "What does money.fmt do with a negative amount?",
+            "Run the tests and say how many pass."
+         ],
+         [
+            "Which function reads a ledger file from disk?",
+            "What tags does data/2024.txt use?",
+            "Why does test_small_negative fail?"
+         ],
+         [
+            "What does the README say a ledger line looks like?",
+            "Where is the name UNTAGGED used?",
+            "What limit does data/limits.txt set for travel?"
+         ],
+         [
+            "Which commands does ledger/cli.py accept?",
+            "How does check_date decide whether a year is a leap year?",
+            "Which test in tests/test_report.py fails, and what does it expect?"
+         ]
+      ],
+      [
+         [
+            "What does money.split do? Give an example from the tests.",
+            "Which lines of data/2024.txt are income?",
+            "Run the tests. Which ones fail?"
+         ],
+         [
+            "Where is parse_line defined, and what does it return?",
+            "How many tests does tests/test_entry.py have?",
+            "Explain why top_tags returns the wrong order."
+         ],
+         [
+            "List the files in the tests folder.",
+            "What does budget.over return?",
+            "Which line of data/2024.txt has an impossible date?"
+         ],
+         [
+            "What errors can money.parse raise, and for which inputs?",
+            "Which modules import ledger.money?",
+            "Suggest a one-line fix for money.parse with amounts like -0.50."
+         ]
+      ],
+      [
+         [
+            "How does report.balance order the entries?",
+            "What is the food limit in data/limits.txt?",
+            "Run the tests and name the test files that have failures."
+         ],
+         [
+            "Which function filters entries by tag?",
+            "What does the spend property of an entry mean?",
+            "What does test_left in tests/test_budget.py check?"
+         ],
+         [
+            "Based on the code, what does the cli print for the months command?",
+            "Which file defines DAYS, and what is it for?",
+            "Does any test cover store.load? Search to check."
+         ],
+         [
+            "What happens to comment lines when a ledger file is read?",
+            "Find every place that calls money.fmt.",
+            "Is the failing test in tests/test_money.py a bug in the code or in the test?"
+         ]
+      ],
+      [
+         [
+            "What does ledger/__init__.py export?",
+            "How are tags written in a ledger line, according to the README?",
+            "Run the tests and report the totals."
+         ],
+         [
+            "What does budget.left return when spending is above the limit?",
+            "How many entries in data/2024.txt have the tag fun?",
+            "Which assertion fails in test_top_tags?"
+         ],
+         [
+            "Which function turns an entry back into a line of text?",
+            "What does report.summary print?",
+            "Find the test that checks dates and list the bad dates it uses."
+         ],
+         [
+            "How does parse_limits handle a line without an equals sign?",
+            "Which file in ledger/ has the most lines?",
+            "Once fixed, what should top_tags return for the data in tests/test_report.py?"
+         ]
+      ],
+      [
+         [
+            "What exit code does cli.main return when some lines fail to parse?",
+            "Which tests use setUp?",
+            "Run the tests and quote the first failure message."
+         ],
+         [
+            "What does money.parse do with commas?",
+            "Which month in data/2024.txt has the most entries?",
+            "Where does test_by_tag get its entries from?"
+         ],
+         [
+            "How much is the rent in data/2024.txt?",
+            "Does store.between include entries on its start and end dates?",
+            "Why might money.parse(\"-0.50\") return 50?"
+         ],
+         [
+            "Which function groups totals by month?",
+            "List the tests in tests/test_money.py.",
+            "Is there a bug in budget.over? Read it and say."
+         ]
+      ],
+      [
+         [
+            "What fields does the entry dataclass hold?",
+            "Where are tags lowercased?",
+            "Run the tests and say which modules have failing tests."
+         ],
+         [
+            "How does report.by_tag treat entries with no tags?",
+            "What does tests/test_store.py test?",
+            "What is the first error the cli would print for data/2024.txt?"
+         ],
+         [
+            "Which functions in budget.py take a month argument?",
+            "How does to_line format the amount?",
+            "Which line in ledger/report.py makes test_top_tags fail?"
+         ],
+         [
+            "What usage text does the cli show?",
+            "Find every raise in ledger/money.py.",
+            "How would you change top_tags so it sorts from largest to smallest?"
+         ]
+      ],
+      [
+         [
+            "How many days does check_date allow in February 2023?",
+            "Which file reads budget limits from disk?",
+            "Run the tests and list every test that fails."
+         ],
+         [
+            "What does report.by_month return for an empty list?",
+            "How many salary entries are in data/2024.txt?",
+            "What does test_over expect for January?"
+         ],
+         [
+            "Which lines of data/2024.txt have the bills tag?",
+            "What does money.split do with a remainder?",
+            "Does test_round_trip pass? Run the tests to check."
+         ],
+         [
+            "What fields does parse_line need in a line?",
+            "Where is check_date called?",
+            "Explain what store.read returns as its second value."
+         ]
+      ]
+   ]
+}
