@@ -90,6 +90,9 @@ set_tests_properties(agents PROPERTIES TIMEOUT 120 LABELS port)
 add_test(NAME trace
    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_trace.py")
 set_tests_properties(trace PROPERTIES TIMEOUT 60)
+add_test(NAME record
+   COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_record.py")
+set_tests_properties(record PROPERTIES TIMEOUT 180 LABELS port)
 
 set(NS_MODEL "${CMAKE_CURRENT_SOURCE_DIR}/models/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
    CACHE FILEPATH "Model used by the model-backed tests")
