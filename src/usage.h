@@ -49,6 +49,7 @@ public:
    std::vector<event> step() override;
    bool cancel(req_id req) override;
    bool idle() const override { return gen_.idle(); }
+   gen_stats stats() const override { return gen_.stats(); }
 
    const usage &use() const { return use_; }
 

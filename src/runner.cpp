@@ -101,6 +101,18 @@ void runner::stop() {
    }
 }
 
+std::optional<gen_stats> runner::stats(std::chrono::milliseconds wait) {
+   std::unique_lock lk{m_};
+   const uint64_t n = n_snap_;
+   want_ = true;
+   cv_.notify_one();
+   snap_cv_.wait_for(lk, wait, [&] { return n_snap_ != n || st_ != job_st::live; });
+   if (n_snap_ == n) {
+      return std::nullopt;
+   }
+   return snap_;
+}
+
 job_st runner::state() const {
    const std::lock_guard lk{m_};
    return st_;
@@ -127,6 +139,7 @@ void runner::loop() {
                  std::make_move_iterator(inbox_.end()));
       inbox_.clear();
    }
+   snap_cv_.notify_all();
    for (const auto &r : in_) {
       r.st->end(st);
    }
@@ -144,7 +157,9 @@ void runner::run() {
    while (true) {
       {
          std::unique_lock lk{m_};
-         cv_.wait(lk, [&] { return st_ != job_st::live || !inbox_.empty() || !gen_.idle(); });
+         cv_.wait(lk, [&] {
+            return st_ != job_st::live || want_ || !inbox_.empty() || !gen_.idle();
+         });
          if (st_ != job_st::live) {
             return;
          }
@@ -171,15 +186,26 @@ void runner::run() {
          }
          return true;
       });
-      for (const auto &ev : gen_.step()) {
-         const auto it = live_.find(ev.req);
-         if (it == live_.end()) {
-            throw std::logic_error("event for an unknown request");
+      if (!gen_.idle()) {
+         for (const auto &ev : gen_.step()) {
+            const auto it = live_.find(ev.req);
+            if (it == live_.end()) {
+               throw std::logic_error("event for an unknown request");
+            }
+            it->second->add(ev);
+            if (ev.done) {
+               live_.erase(it);
+            }
          }
-         it->second->add(ev);
-         if (ev.done) {
-            live_.erase(it);
+      }
+      if (want_.exchange(false)) {
+         auto s = gen_.stats();
+         {
+            const std::lock_guard lk{m_};
+            snap_ = s;
+            n_snap_++;
          }
+         snap_cv_.notify_all();
       }
    }
 }

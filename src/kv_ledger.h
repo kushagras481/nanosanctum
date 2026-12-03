@@ -26,6 +26,7 @@ public:
    uint32_t seg_end(seg_id seg) const;
    uint32_t base_len(seq_id seq) const;
    uint32_t seq_len(seq_id seq) const;
+   uint32_t shared() const;
 
    uint32_t cap() const { return cap_; }
    uint32_t used() const { return used_; }

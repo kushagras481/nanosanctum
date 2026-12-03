@@ -28,6 +28,7 @@ constexpr const char *JSON = "application/json";
 constexpr size_t N_SPARE = 4;
 constexpr auto POLL = 100ms;
 constexpr auto STOP_POLL = 5ms;
+constexpr auto STATS_WAIT = 2s;
 
 int64_t now() { return static_cast<int64_t>(std::time(nullptr)); }
 
@@ -209,6 +210,16 @@ http_server::impl::impl(runner &run, const codec &cdc, const http_cfg &cfg)
          throw end_error(st, api_kind::text);
       }
       res.set_content(R"({"status":"ok"})", JSON);
+   });
+   srv.Get("/stats", [this](const auto &, auto &res) {
+      const auto s = this->run.stats(STATS_WAIT);
+      if (const auto st = this->run.state(); st != job_st::live) {
+         throw end_error(st, api_kind::text);
+      }
+      if (!s) {
+         throw api_error{503, "the engine didn't answer in time"};
+      }
+      res.set_content(stats_json(*s, this->run.n_jobs(), this->run.max_jobs()), JSON);
    });
    srv.Get("/v1/models",
            [this](const auto &, auto &res) { res.set_content(model_list(model, t0), JSON); });

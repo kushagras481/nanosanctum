@@ -298,4 +298,21 @@ std::string model_list(std::string_view model, int64_t t) {
    return dump({{"object", "list"}, {"data", json::array({m})}});
 }
 
+std::string stats_json(const gen_stats &s, size_t n_jobs, size_t max_jobs) {
+   return dump({{"cells", s.n_cells},
+                {"used", s.n_used},
+                {"reserved", s.n_committed},
+                {"idle", s.n_idle},
+                {"shared", s.n_shared},
+                {"active", s.n_active},
+                {"waiting", s.n_waiting},
+                {"nodes", s.n_nodes},
+                {"hit", s.cache.n_hit},
+                {"skip", s.cache.n_skip},
+                {"dedup", s.cache.n_dedup},
+                {"evict", s.cache.n_evict},
+                {"jobs", n_jobs},
+                {"max_jobs", max_jobs}});
+}
+
 }

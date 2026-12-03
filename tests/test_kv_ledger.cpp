@@ -44,6 +44,29 @@ void test_shared_prefix_counts_once() {
    CHECK(l.committed() == 0 && l.used() == 0);
 }
 
+void test_shared_now() {
+   ns::kv_ledger l{100};
+   CHECK(l.admit(0, 30));
+   CHECK(l.shared() == 0);
+   l.append(0, 20);
+   const auto a = l.seal(0, 8);
+   const auto b = l.seal(0, 12);
+   CHECK(l.shared() == 0);
+   CHECK(l.admit(1, 10, b));
+   CHECK(l.shared() == 20);
+   CHECK(l.admit(2, 10, a));
+   CHECK(l.shared() == 28);
+   CHECK(l.admit(3, 30));
+   l.append(3, 5);
+   CHECK(l.shared() == 28);
+   CHECK(l.release(0) == 10);
+   CHECK(l.shared() == 8);
+   CHECK(l.release(1) == 10);
+   CHECK(l.shared() == 0);
+   CHECK(l.rebase(3, b) == 20);
+   CHECK(l.shared() == 8);
+}
+
 void test_nested_segments() {
    ns::kv_ledger l{100};
    CHECK(l.admit(0, 30));
@@ -309,6 +332,7 @@ void fuzz(uint32_t seed, coverage &cov) {
 int main() {
    test_reservation();
    test_shared_prefix_counts_once();
+   test_shared_now();
    test_nested_segments();
    test_split();
    test_rebase();

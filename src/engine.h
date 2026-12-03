@@ -44,6 +44,7 @@ public:
    std::vector<event> step() override;
    bool cancel(req_id req) override;
    bool idle() const override { return sched_.idle(); }
+   gen_stats stats() const override;
 
    const scheduler &sched() const { return sched_; }
 

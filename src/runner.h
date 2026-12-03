@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -50,6 +51,7 @@ public:
 
    [[nodiscard]] std::unique_ptr<job> submit(std::vector<token> toks, uint32_t n_gen,
                                              bool ignore_eog);
+   std::optional<gen_stats> stats(std::chrono::milliseconds wait);
    void stop();
 
    job_st state() const;
@@ -75,9 +77,13 @@ private:
 
    mutable std::mutex m_;
    std::condition_variable cv_;
+   std::condition_variable snap_cv_;
    std::vector<request> inbox_;
    job_st st_ = job_st::live;
    std::string err_;
+   std::atomic<bool> want_ = false;
+   uint64_t n_snap_ = 0;
+   gen_stats snap_;
 
    std::vector<request> in_;
    std::unordered_map<req_id, std::shared_ptr<job_state>> live_;

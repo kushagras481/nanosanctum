@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <optional>
 #include <random>
 #include <thread>
 #include <vector>
@@ -99,6 +100,80 @@ void test_cancel() {
    c.reset();
    wait_jobs(r, 0);
    CHECK(g.n_cancel() == 1 && g.n_bad_cancel() == 0);
+}
+
+void test_stats() {
+   {
+      fake_gen g;
+      ns::runner r{g, 8};
+      const auto s = r.stats(LONG);
+      CHECK(s && s->n_cells == 100 && s->n_active == 0 && s->cache.n_hit == 0);
+      CHECK(drain(*r.submit({100}, 3, true)).st == job_st::done);
+      const auto t = r.stats(LONG);
+      CHECK(t && t->n_active == 0 && t->cache.n_hit == 1);
+      CHECK(g.n_threads() == 1 && !g.used_by(std::this_thread::get_id()));
+      r.stop();
+      const auto beg = std::chrono::steady_clock::now();
+      CHECK(!r.stats(LONG));
+      CHECK(std::chrono::steady_clock::now() - beg < LONG / 2);
+   }
+   fake_gen g{true};
+   ns::runner r{g, 8};
+   const auto a = r.submit({100}, 6, true);
+   g.wait_in_step();
+   const auto beg = std::chrono::steady_clock::now();
+   CHECK(!r.stats(100ms));
+   CHECK(std::chrono::steady_clock::now() - beg >= 100ms);
+   std::atomic<bool> got = false;
+   std::optional<ns::gen_stats> s;
+   std::thread t{[&] {
+      s = r.stats(LONG);
+      got = true;
+   }};
+   std::this_thread::sleep_for(50ms);
+   CHECK(!got);
+   g.free_steps(1);
+   t.join();
+   CHECK(s && s->n_active == 1 && s->cache.n_hit == 1);
+   g.open();
+   CHECK(drain(*a).toks.size() == 6);
+   CHECK(g.n_threads() == 1);
+}
+
+void test_stats_load() {
+   fake_gen g;
+   ns::runner r{g, 8};
+   std::atomic<bool> stop = false;
+   std::atomic<int> n_snap = 0;
+   std::vector<std::thread> polls;
+   for (int p = 0; p < 2; p++) {
+      polls.emplace_back([&] {
+         while (!stop) {
+            const auto s = r.stats(LONG);
+            CHECK(s && s->n_cells == 100 && s->n_active <= 4);
+            n_snap++;
+         }
+      });
+   }
+   std::vector<std::thread> clients;
+   for (int c = 0; c < 4; c++) {
+      clients.emplace_back([&, c] {
+         for (int i = 0; i < 100; i++) {
+            CHECK(drain(*r.submit({1000 * (c + 1) + i}, 5, true)).toks.size() == 5);
+         }
+      });
+   }
+   for (auto &t : clients) {
+      t.join();
+   }
+   stop = true;
+   for (auto &t : polls) {
+      t.join();
+   }
+   CHECK(n_snap > 0);
+   const auto s = r.stats(LONG);
+   CHECK(s && s->n_active == 0 && s->cache.n_hit == 400);
+   CHECK(g.n_threads() == 1);
 }
 
 void test_slow_reader() {
@@ -253,6 +328,8 @@ void test_reuse() {
 int main() {
    test_results();
    test_cancel();
+   test_stats();
+   test_stats_load();
    test_slow_reader();
    test_busy();
    test_reuse();

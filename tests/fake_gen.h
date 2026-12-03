@@ -86,6 +86,16 @@ public:
       return reqs_.empty();
    }
 
+   ns::gen_stats stats() const override {
+      const std::lock_guard lk{m_};
+      on_thread();
+      ns::gen_stats s;
+      s.n_cells = 100;
+      s.n_active = reqs_.size();
+      s.cache.n_hit = static_cast<uint64_t>(n_submit_);
+      return s;
+   }
+
    void wait_in_step() {
       std::unique_lock lk{m_};
       CHECK(cv_.wait_for(lk, LONG, [&] { return in_step_ && n_free_ == 0; }));
@@ -141,12 +151,12 @@ private:
       const std::lock_guard lk{m_};
       return n;
    }
-   void on_thread() { ids_.insert(std::this_thread::get_id()); }
+   void on_thread() const { ids_.insert(std::this_thread::get_id()); }
 
    mutable std::mutex m_;
    std::condition_variable cv_;
    std::map<ns::req_id, req> reqs_;
-   std::set<std::thread::id> ids_;
+   mutable std::set<std::thread::id> ids_;
    ns::req_id next_ = 0;
    bool gated_;
    bool in_step_ = false;

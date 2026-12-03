@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 
 namespace ns {
@@ -182,5 +183,19 @@ uint32_t kv_ledger::base_len(seq_id seq) const {
 }
 
 uint32_t kv_ledger::seq_len(seq_id seq) const { return base_len(seq) + seq_at(seq).used; }
+
+uint32_t kv_ledger::shared() const {
+   std::unordered_set<seg_id> seen;
+   uint32_t n_ref = 0;
+   uint32_t n_own = 0;
+   for (const auto &[seq, s] : seqs_) {
+      for (auto at = s.base; at; at = seg_at(*at).up) {
+         const uint32_t len = seg_at(*at).len;
+         n_ref += len;
+         n_own += seen.insert(*at).second ? len : 0;
+      }
+   }
+   return n_ref - n_own;
+}
 
 }

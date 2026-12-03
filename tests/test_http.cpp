@@ -126,6 +126,29 @@ void test_info() {
    check_err(get(f, "/nope"), 404, nullptr, nullptr);
 }
 
+void test_stats() {
+   fixture f{true};
+   auto s = ok(get(f, "/stats"));
+   CHECK(s.size() == 14);
+   CHECK(s.at("cells") == 100 && s.at("active") == 0 && s.at("hit") == 0);
+   CHECK(s.at("jobs") == 0 && s.at("max_jobs") == 4);
+   for (const char *k : {"used", "reserved", "idle", "shared", "waiting", "nodes", "skip",
+                         "dedup", "evict"}) {
+      CHECK(s.at(k) == 0);
+   }
+   raw a{f.srv.port()};
+   a.post(TEXT, req(SAFE, 3, true));
+   f.gen.wait_in_step();
+   const auto beg = std::chrono::steady_clock::now();
+   check_err(get(f, "/stats"), 503, nullptr, nullptr);
+   CHECK(std::chrono::steady_clock::now() - beg >= 2s);
+   f.gen.open();
+   CHECK(has(a.read_all(), "[DONE]"));
+   until([&] { return f.run.n_jobs() == 0; });
+   s = ok(get(f, "/stats"));
+   CHECK(s.at("active") == 0 && s.at("hit") == 1 && s.at("jobs") == 0);
+}
+
 void test_bad() {
    fixture f;
    const auto body = req(0, 1).dump();
@@ -443,6 +466,7 @@ void test_failure() {
    CHECK(b.read_all().starts_with("HTTP/1.1 500"));
    until([&] { return f.n_fail == 1; });
    check_err(get(f, "/health"), 500, "engine_failed", nullptr);
+   check_err(get(f, "/stats"), 500, "engine_failed", nullptr);
    check_err(post(f, TEXT, req(0, 1)), 500, "engine_failed", nullptr);
    ok(get(f, "/v1/models"));
 }
@@ -462,6 +486,7 @@ void test_stop() {
    std::thread thr{[&] { f.srv.stop(LONG); }};
    until([&] { return f.run.state() == job_st::stopped; });
    check_err(get(f, "/health"), 503, "server_stopped", nullptr);
+   check_err(get(f, "/stats"), 503, "server_stopped", nullptr);
    check_err(post(f, TEXT, req(0, 1)), 503, "server_stopped", nullptr);
    f.gen.open();
    thr.join();
@@ -511,6 +536,7 @@ void test_grace() {
 
 int main() {
    test_info();
+   test_stats();
    test_bad();
    test_whole();
    test_stream();

@@ -52,8 +52,20 @@ void fill(ns::engine &e) {
    CHECK(n_done == 1);
 }
 
+uint32_t check_stats(const ns::engine &e) {
+   const auto s = e.stats();
+   const auto &kv = e.sched().ledger();
+   const auto &pc = e.sched().cache();
+   CHECK(s.n_cells == kv.cap() && s.n_used == kv.used() && s.n_committed == kv.committed());
+   CHECK(s.n_idle == pc.n_idle() && s.n_nodes == pc.n_nodes());
+   CHECK(s.n_active == e.sched().n_active() && s.n_waiting == e.sched().n_waiting());
+   CHECK(s.cache.n_hit == pc.stats().n_hit && s.cache.n_skip == pc.stats().n_skip);
+   CHECK(s.cache.n_dedup == pc.stats().n_dedup && s.cache.n_evict == pc.stats().n_evict);
+   return s.n_shared;
+}
+
 size_t ask(ns::engine &e, const llama_vocab *vocab, std::vector<agent> &agents,
-           const std::string &pre, const std::string &post) {
+           const std::string &pre, const std::string &post, uint32_t &peak) {
    std::map<ns::req_id, size_t> reqs;
    std::vector<answer> ans;
    for (size_t i = 0; i < agents.size(); i++) {
@@ -73,6 +85,7 @@ size_t ask(ns::engine &e, const llama_vocab *vocab, std::vector<agent> &agents,
       ans.push_back({a.city, {}});
    }
    while (!e.idle()) {
+      peak = std::max(peak, check_stats(e));
       for (const auto &ev : e.step()) {
          const size_t i = reqs.at(ev.req);
          const auto txt = ns::piece(vocab, ev.tok);
@@ -104,28 +117,34 @@ void run_turns(llama_model *model, uint32_t n_hold) {
    const size_t n_sys = ns::tokenize(vocab, sys).size() - 1;
    CHECK(n_sys > 256);
 
-   size_t n_prev = ask(e, vocab, agents, sys, "'s home city is");
+   uint32_t peak = 0;
+   size_t n_prev = ask(e, vocab, agents, sys, "'s home city is", peak);
    const auto first = e.sched().cache().stats();
    for (uint32_t turn = 0; turn < 2; turn++) {
       const auto before = e.sched().cache().stats();
-      const size_t n_cached = ask(e, vocab, agents, " That is correct.", " lives in the city of");
+      const size_t n_cached =
+          ask(e, vocab, agents, " That is correct.", " lives in the city of", peak);
       const auto after = e.sched().cache().stats();
       CHECK(after.n_hit - before.n_hit == (n_hold > 0 ? n_prev : 0));
       n_prev = n_cached;
    }
 
    const auto &st = e.sched().cache().stats();
-   std::printf("hold=%u sys=%zu first_skip=%llu first_dedup=%llu hit=%llu used=%u nodes=%zu\n",
+   std::printf("hold=%u sys=%zu first_skip=%llu first_dedup=%llu hit=%llu used=%u nodes=%zu "
+               "peak_shared=%u\n",
                n_hold, n_sys, static_cast<unsigned long long>(first.n_skip),
                static_cast<unsigned long long>(first.n_dedup),
                static_cast<unsigned long long>(st.n_hit), e.sched().ledger().used(),
-               e.sched().cache().n_nodes());
+               e.sched().cache().n_nodes(), peak);
+   check_stats(e);
    if (n_hold > 0) {
       CHECK(first.n_skip + first.n_dedup >= 3 * n_sys && first.n_skip > 2 * n_sys);
       CHECK(e.sched().ledger().used() + 3 * n_sys <= n_prev);
+      CHECK(peak >= 3 * n_sys);
    }
    else {
       CHECK(first.n_skip + first.n_dedup == 0 && e.sched().ledger().used() == 0);
+      CHECK(peak == 0);
    }
    fill(e);
 }

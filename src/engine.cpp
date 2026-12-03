@@ -105,6 +105,13 @@ bool engine::cancel(req_id req) {
    return sched_.cancel(req);
 }
 
+gen_stats engine::stats() const {
+   const auto &kv = sched_.ledger();
+   const auto &pc = sched_.cache();
+   return {kv.cap(),          kv.used(),           kv.committed(), pc.n_idle(), kv.shared(),
+           sched_.n_active(), sched_.n_waiting(), pc.n_nodes(),   pc.stats()};
+}
+
 std::vector<event> engine::step() {
    const auto items = sched_.plan();
    if (items.empty()) {

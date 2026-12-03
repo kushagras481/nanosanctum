@@ -1,6 +1,7 @@
 #pragma once
 
 #include "codec.h"
+#include "gen.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -70,5 +71,6 @@ private:
 
 std::string sse(std::string_view data);
 std::string model_list(std::string_view model, int64_t t);
+std::string stats_json(const gen_stats &s, size_t n_jobs, size_t max_jobs);
 
 }
