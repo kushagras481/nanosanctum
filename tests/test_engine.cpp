@@ -107,8 +107,10 @@ size_t ask(ns::engine &e, const llama_vocab *vocab, std::vector<agent> &agents,
 void run_turns(llama_model *model, uint32_t n_hold) {
    const llama_vocab *vocab = llama_model_get_vocab(model);
    ns::engine e{model, {4096, 4, 256, 64, n_hold}};
-   std::vector<agent> agents{
-      {"Alice", "Paris", {}}, {"Bob", "Tokyo", {}}, {"Carol", "Cairo", {}}, {"David", "Berlin", {}}};
+   std::vector<agent> agents{{"Alice", "Paris", {}},
+                             {"Bob", "Tokyo", {}},
+                             {"Carol", "Cairo", {}},
+                             {"David", "Berlin", {}}};
 
    std::string sys;
    for (uint32_t i = 0; i < 80; i++) {
