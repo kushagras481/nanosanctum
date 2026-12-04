@@ -49,9 +49,6 @@ add_library(ns_engine STATIC src/engine.cpp src/chat.cpp src/agent.cpp
    src/startup.cpp)
 target_link_libraries(ns_engine PUBLIC ns_core ns_llama)
 
-add_executable(ns_smoke src/smoke.cpp)
-target_link_libraries(ns_smoke PRIVATE ns_llama)
-
 add_executable(ns_bench src/bench.cpp)
 target_link_libraries(ns_bench PRIVATE ns_engine)
 
