@@ -119,7 +119,7 @@ isn't proven.
 ### Under memory pressure
 
 The same kind of workload at smaller KV caches, on three tuning seeds (one run each, so this
-isn't a final comparison). NanoSanctum ran in-process here, so unlike `llama-server` its TTFT
+isn't a final comparison). NanoSanctum ran in-process here (`ns_bench`), so unlike `llama-server` its TTFT
 has no HTTP cost (4.7 ms measured with one agent).
 
 | KV cells | NanoSanctum mean TTFT | best complete `llama-server` | `llama-server -np 4`: requests finished |
@@ -170,6 +170,13 @@ cmake --build build -j 6
 ctest --test-dir build --output-on-failure
 ```
 
+On a Mac, llama.cpp builds with Metal by default. On a Jetson, configure with CUDA instead:
+
+```sh
+cmake -S . -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=87 \
+   -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc
+```
+
 Tests labelled `model` need the model, and tests labelled `port` open local ports.
 
 ```sh
@@ -208,5 +215,6 @@ dashboard four times a second. `render.py` turns the recorded frames into an ani
 | In-process agent sessions with token histories | `src/agent.*` |
 | Startup sizing from `/proc/meminfo` | `src/budget.*`, `src/startup.*` |
 | Agents and their tools | `agents/` |
+| In-process benchmark (`ns_bench`) | `src/bench.cpp` |
 | Benchmark clients, workloads, trace replay | `bench/` |
 | Live dashboard and SVG renderer | `demo/` |
