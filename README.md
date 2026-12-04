@@ -135,6 +135,14 @@ were evicted. `llama-server` with four slots failed requests at 8,192 cells and 
 fewer slots it finished everything, but slowly. The `-np` values shown were sized so every slot
 fits the largest request; values in between weren't tried.
 
+![Live dashboard: the same agents with 2,048 KV cells](demo/jetson_2048.svg)
+
+The same four agents recorded live with 2,048 KV cells, an eighth of the benchmark setting. This
+is a demo, not a measurement. At the start, two first requests fit and the other two wait for
+cells (in amber). Once the system prompt is cached they start on it, so they reuse it instead of
+joining partway through (`joined` 147, against 1,306 at 16,384 cells). Later, cached prefixes
+are evicted, least recently used first, to make room. Every task still finishes, with no swap.
+
 ## Limits
 
 - One device, one model, mostly one run per workload. No claim of statistical significance.
